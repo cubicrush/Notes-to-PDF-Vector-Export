@@ -37,4 +37,4 @@ The converter is based on [James Ding's sdocx](https://github.com/twangodev/sdoc
 
 ## Contact and version
 
-Version 1.7.6 (code 14). For support or privacy requests, email [alogergely@gmail.com](mailto:alogergely@gmail.com). Balog Gergely Sándor deletes support emails and their attachments one month after the support case is closed. The app links to the [published privacy policy](https://cubicrush.github.io/Notes-to-PDF-Vector-Export/Notes-to-PDF-Vector-Export/docs/privacy.html).
+Version 1.7.7 (code 15). For support or privacy requests, email [alogergely@gmail.com](mailto:alogergely@gmail.com). Balog Gergely Sándor deletes support emails and their attachments one month after the support case is closed. The app links to the [published privacy policy](https://cubicrush.github.io/Notes-to-PDF-Vector-Export/Notes-to-PDF-Vector-Export/docs/privacy.html).
