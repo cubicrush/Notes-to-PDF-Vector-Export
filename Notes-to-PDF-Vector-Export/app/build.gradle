@@ -12,8 +12,8 @@ android {
         applicationId 'hu.notesexport.pdf.fixed'
         minSdk 26
         targetSdk 36
-        versionCode 13
-        versionName '1.7.5'
+        versionCode 14
+        versionName '1.7.6'
         buildConfigField 'boolean', 'DEMO_ADS', 'false'
         buildConfigField 'String', 'PRIVACY_URL', quoted(value('privacyUrl','https://cubicrush.github.io/Notes-to-PDF-Vector-Export/Notes-to-PDF-Vector-Export/docs/privacy.html'))
         buildConfigField 'String', 'SOURCE_URL', quoted(value('sourceUrl','https://github.com/cubicrush/Notes-to-PDF-Vector-Export/tree/main/Notes-to-PDF-Vector-Export'))
@@ -38,6 +38,9 @@ android {
             buildConfigField 'String', 'REWARDED_AD_UNIT', '"ca-app-pub-3940256099942544/5224354917"'
         }
         release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
             if (pub.getProperty('keystorePath')?.trim()) signingConfig signingConfigs.publisher
             manifestPlaceholders = [admobAppId: value('admobAppId','unconfigured')]
             buildConfigField 'String', 'REWARDED_AD_UNIT', quoted(value('rewardedAdUnitId',''))
@@ -46,6 +49,11 @@ android {
     compileOptions { sourceCompatibility JavaVersion.VERSION_1_8; targetCompatibility JavaVersion.VERSION_1_8 }
 }
 dependencies {
+    implementation 'androidx.core:core:1.18.0'
+    constraints {
+        implementation 'androidx.activity:activity:1.13.0'
+        implementation 'androidx.fragment:fragment:1.9.1'
+    }
     implementation 'com.google.android.gms:play-services-ads:25.5.0'
     implementation 'com.google.android.ump:user-messaging-platform:4.0.0'
     testImplementation 'junit:junit:4.13.2'
@@ -56,7 +64,7 @@ tasks.register('verifyPublisherConfiguration') {
             if (!pub.getProperty(it)) throw new GradleException('Missing publisher.properties value: ' + it)
         }
         if (!(pub.admobAppId ==~ /ca-app-pub-[0-9]{16}~[0-9]{10}/) || !(pub.rewardedAdUnitId ==~ /ca-app-pub-[0-9]{16}\/[0-9]{10}/)) throw new GradleException('Invalid AdMob IDs')
-        if (pub.admobAppId.contains('3940256099942544') || pub.rewardedAdUnitId.contains('3940256099942544')) throw new GradleException('Use your own AdMob IDs and app-level test mode for Play builds')
+        if (pub.admobAppId.contains('3940256099942544') || pub.rewardedAdUnitId.contains('3940256099942544')) throw new GradleException('Release builds require publisher AdMob IDs')
         ['privacyUrl','sourceUrl'].each { if (!pub.getProperty(it).startsWith('https://')) throw new GradleException('HTTPS URL required: ' + it) }
     }
 }
