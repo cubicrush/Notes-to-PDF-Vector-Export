@@ -9,3 +9,5 @@ The 1.7.2 preview removed the Pro purchase path and Billing dependency. The subs
 19 November 2026: version 1.7.4 adds a support email action and an offline privacy summary, and documents the one-month retention period after a support case closes. Release bundles can be signed separately using the publisher's upload key.
 
 20 November 2026: version 1.7.5 reports WebView startup failures on devices whose built-in browser cannot load the converter. The update notice also works when the module itself cannot be parsed.
+
+8 December 2026 — version 1.7.6 enables R8 optimization and resource shrinking for Play releases, updates the AndroidX Activity and Fragment dependencies, and lays out the app around system bars and display cutouts using AndroidX window insets.

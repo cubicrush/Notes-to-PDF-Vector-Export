@@ -5,5 +5,5 @@ privacyUrl=https://cubicrush.github.io/Notes-to-PDF-Vector-Export/Notes-to-PDF-V
 sourceUrl=https://github.com/cubicrush/Notes-to-PDF-Vector-Export/tree/main/Notes-to-PDF-Vector-Export
 keystorePath=
 keyAlias=upload
-# Closed Play testing: enable AdMob Settings > Test apps for the exact version.
+# Register your test phone in AdMob. Version-wide test mode disables monetization for that version.
 # Set signing passwords via NOTES_STORE_PASSWORD / NOTES_KEY_PASSWORD.

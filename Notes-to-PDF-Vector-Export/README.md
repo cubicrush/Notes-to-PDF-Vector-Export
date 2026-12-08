@@ -30,11 +30,11 @@ Debug uses Google's official demo AdMob IDs and bypasses publisher UMP forms. It
 ./gradlew :app:bundleRelease
 ```
 
-For closed testing, configure AdMob test mode for the exact app version before using a release build. No production bundle is included here.
+Set `sourceUrl` to the GitHub tree URL of the exact source commit used for a published bundle. The release build runs R8 code optimization and resource shrinking. Google Play receives the obfuscation mapping in the bundle. Test the publisher's ad unit on a registered test device. If the AdMob account offers version-wide test mode, reserve it for test versions.
 
 ## Source and licensing
 The converter is based on [James Ding's sdocx](https://github.com/twangodev/sdocx). Converter sources are in `engine/`, and Android-side integration/rendering code is in `app/`. See [LICENSING.md](LICENSING.md), [MODIFICATIONS.md](MODIFICATIONS.md) and bundled third-party notices. Google SDKs retain their own licenses.
 
 ## Contact and version
 
-Version 1.7.5 (code 13). For support or privacy requests, email [alogergely@gmail.com](mailto:alogergely@gmail.com). Balog Gergely Sándor deletes support emails and their attachments one month after the support case is closed. The app links to the [published privacy policy](https://cubicrush.github.io/Notes-to-PDF-Vector-Export/Notes-to-PDF-Vector-Export/docs/privacy.html).
+Version 1.7.6 (code 14). For support or privacy requests, email [alogergely@gmail.com](mailto:alogergely@gmail.com). Balog Gergely Sándor deletes support emails and their attachments one month after the support case is closed. The app links to the [published privacy policy](https://cubicrush.github.io/Notes-to-PDF-Vector-Export/Notes-to-PDF-Vector-Export/docs/privacy.html).
