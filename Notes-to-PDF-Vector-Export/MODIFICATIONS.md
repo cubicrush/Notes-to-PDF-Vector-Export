@@ -11,3 +11,5 @@ The 1.7.2 preview removed the Pro purchase path and Billing dependency. The subs
 20 November 2026: version 1.7.5 reports WebView startup failures on devices whose built-in browser cannot load the converter. The update notice also works when the module itself cannot be parsed.
 
 8 December 2026 — version 1.7.6 enables R8 optimization and resource shrinking for Play releases, updates the AndroidX Activity and Fragment dependencies, and lays out the app around system bars and display cutouts using AndroidX window insets.
+
+8 December 2026 — version 1.7.7 uses the platform's edge-to-edge window on Android 15 and later. The activity applies the system bar and display cutout insets to its content. A native theme selects system bar icon colors. Older Android versions keep their platform-managed content bounds.

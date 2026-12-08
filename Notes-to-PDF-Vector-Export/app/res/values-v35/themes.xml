@@ -1,0 +1,5 @@
+<resources>
+    <style name="NotesTheme" parent="@style/NotesThemeBase">
+        <item name="android:windowLightNavigationBar">true</item>
+    </style>
+</resources>

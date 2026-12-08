@@ -1,0 +1,7 @@
+<resources>
+    <style name="NotesThemeBase" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:colorPrimaryDark">#F3F7F2</item>
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
+    <style name="NotesTheme" parent="@style/NotesThemeBase" />
+</resources>

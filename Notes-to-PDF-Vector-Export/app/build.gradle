@@ -12,8 +12,8 @@ android {
         applicationId 'hu.notesexport.pdf.fixed'
         minSdk 26
         targetSdk 36
-        versionCode 14
-        versionName '1.7.6'
+        versionCode 15
+        versionName '1.7.7'
         buildConfigField 'boolean', 'DEMO_ADS', 'false'
         buildConfigField 'String', 'PRIVACY_URL', quoted(value('privacyUrl','https://cubicrush.github.io/Notes-to-PDF-Vector-Export/Notes-to-PDF-Vector-Export/docs/privacy.html'))
         buildConfigField 'String', 'SOURCE_URL', quoted(value('sourceUrl','https://github.com/cubicrush/Notes-to-PDF-Vector-Export/tree/main/Notes-to-PDF-Vector-Export'))
@@ -49,7 +49,6 @@ android {
     compileOptions { sourceCompatibility JavaVersion.VERSION_1_8; targetCompatibility JavaVersion.VERSION_1_8 }
 }
 dependencies {
-    implementation 'androidx.core:core:1.18.0'
     constraints {
         implementation 'androidx.activity:activity:1.13.0'
         implementation 'androidx.fragment:fragment:1.9.1'
