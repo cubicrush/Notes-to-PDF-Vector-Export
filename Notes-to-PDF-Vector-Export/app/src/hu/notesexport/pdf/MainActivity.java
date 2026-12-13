@@ -575,7 +575,7 @@ public final class MainActivity extends Activity {
         if(busy||NativeJobService.running)return;
         final boolean can=NativeRenderer.available()&&NativeJob.canRestart(this);
         new AlertDialog.Builder(this).setTitle(tr("Previous native export","Korábbi natív export"))
-            .setMessage(can?tr("The complete private input is available. Restart rendering without watching another ad. Partial PDF output is discarded.","A teljes privát bemenet elérhető. Újabb reklám nélkül újraindítható a renderelés. A részleges PDF-kimenet eldobásra kerül."):
+            .setMessage(can?tr("The complete private input is available. Resume rendering without watching another ad. Completed page checkpoints are reused; an incomplete page is rendered again.","A teljes privát bemenet elérhető. Újabb reklám nélkül folytatható a renderelés. A teljesen elkészült oldalak megmaradnak; a félkész oldal újrarenderelődik."):
                 tr("No complete restartable input is available. Discard the incomplete job.","Nincs teljes, újraindítható bemenet. Vesd el a hiányos feladatot."))
             .setNegativeButton(android.R.string.cancel,null)
             .setNeutralButton(tr("Discard","Elvetés"),(d,w)->{NativeJob.clear(this);recoverNativeButton.setVisibility(View.GONE);})

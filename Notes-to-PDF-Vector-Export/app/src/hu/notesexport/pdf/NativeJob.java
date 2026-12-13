@@ -14,12 +14,14 @@ final class NativeJob {
     static int pages(Context c){return prefs(c).getInt("pages",0);}
     static File input(Context c){return new File(c.getFilesDir(),"native-job.sdocx");}
     static File result(Context c){return new File(c.getFilesDir(),"native-job.pdf");}
+    static File checkpoints(Context c){return new File(c.getFilesDir(),"native-job-pages");}
+    static void clearCheckpoints(Context c){File dir=checkpoints(c);File[] files=dir.listFiles();if(files!=null)for(File f:files)if(f.isFile())f.delete();dir.delete();}
     static File partial(Context c){return new File(c.getFilesDir(),"native-job.part");}
     static boolean active(String s){return COPYING.equals(s)||READY.equals(s)||RUNNING.equals(s);}
     static synchronized void begin(Context c,String name,String selection)throws IOException{
         if(!NONE.equals(state(c)))throw new IOException("Previous native job exists");
         if(selection.length()>5000)throw new IOException("Invalid selection");
-        input(c).delete();result(c).delete();partial(c).delete();
+        input(c).delete();result(c).delete();partial(c).delete();clearCheckpoints(c);
         if(!prefs(c).edit().clear().putString("name",name).putString("selection",selection).putString("state",COPYING).commit())throw new IOException("Cannot store native job");
     }
     static synchronized void set(Context c,String state)throws IOException{
@@ -28,10 +30,10 @@ final class NativeJob {
     static synchronized void complete(Context c,int pages)throws IOException{
         if(pages<1||!partial(c).isFile()||!partial(c).renameTo(result(c)))throw new IOException("Cannot publish native PDF");
         if(!prefs(c).edit().putString("state",DONE).putInt("pages",pages).commit())throw new IOException("Cannot persist result");
-        input(c).delete();
+        input(c).delete();clearCheckpoints(c);
     }
     static synchronized void clear(Context c){
-        input(c).delete();partial(c).delete();result(c).delete();prefs(c).edit().clear().commit();
+        input(c).delete();partial(c).delete();result(c).delete();clearCheckpoints(c);prefs(c).edit().clear().commit();
     }
     static void copy(Context c,Uri uri,java.util.function.BooleanSupplier cancelled)throws IOException{
         try(InputStream in=c.getContentResolver().openInputStream(uri);FileOutputStream out=new FileOutputStream(partial(c))){

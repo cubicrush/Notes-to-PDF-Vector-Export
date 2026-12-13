@@ -47,14 +47,17 @@ public final class NativeJobService extends Service {
                 if(cancelRequested)throw new IOException("Cancelled");
                 NativeJob.partial(this).delete();
                 NativeJob.set(this,NativeJob.RUNNING);publish("Native Rust rendering");
-                int pages=NativeRenderer.convert(NativeJob.input(this),NativeJob.partial(this),NativeJob.selection(this));
+                int pages=NativeRenderer.checkpoint(NativeJob.input(this),NativeJob.partial(this),NativeJob.selection(this),NativeJob.checkpoints(this),(done,total)->{
+                    publish("Native pages "+done+" / "+total,done,total);
+                    return !cancelRequested&&!Thread.currentThread().isInterrupted();
+                });
                 if(cancelRequested)throw new IOException("Cancelled");
                 NativeJob.complete(this,pages);
             }catch(IOException|RuntimeException|UnsatisfiedLinkError|OutOfMemoryError ex){
                 NativeJob.partial(this).delete();
-                try{NativeJob.set(this,cancelRequested?NativeJob.CANCELLED:NativeJob.FAILED);}catch(IOException ignored){}
+                try{NativeJob.set(this,cancelRequested?(NativeJob.completeInput(this)?NativeJob.READY:NativeJob.CANCELLED):NativeJob.FAILED);}catch(IOException ignored){}
             }finally{
-                if(cancelRequested){NativeJob.input(this).delete();}
+                if(cancelRequested&&!NativeJob.completeInput(this)){NativeJob.input(this).delete();NativeJob.clearCheckpoints(this);}
                 new Handler(Looper.getMainLooper()).post(()->{running=false;stopForeground(STOP_FOREGROUND_REMOVE);stopSelf();});
             }
         });
@@ -63,11 +66,13 @@ public final class NativeJobService extends Service {
     private void publish(String message){
         try{getSystemService(NotificationManager.class).notify(ID,notification(message));}catch(RuntimeException ignored){}
     }
-    private Notification notification(String message){
+    private void publish(String message,int done,int total){try{getSystemService(NotificationManager.class).notify(ID,notification(message,done,total));}catch(RuntimeException ignored){}}
+    private Notification notification(String message){return notification(message,0,0);}
+    private Notification notification(String message,int done,int total){
         PendingIntent open=PendingIntent.getActivity(this,2,new Intent(this,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP|Intent.FLAG_ACTIVITY_CLEAR_TOP),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
         PendingIntent cancel=PendingIntent.getService(this,3,new Intent(this,NativeJobService.class).setAction(CANCEL),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
         return new Notification.Builder(this,CHANNEL).setSmallIcon(android.R.drawable.stat_sys_upload).setContentTitle("Notes to PDF").setContentText(message)
-            .setOngoing(true).setOnlyAlertOnce(true).setContentIntent(open).setProgress(0,0,true)
+            .setOngoing(true).setOnlyAlertOnce(true).setContentIntent(open).setProgress(Math.max(total,0),Math.max(done,0),total<=0)
             .addAction(new Notification.Action.Builder(null,"Cancel",cancel).build()).build();
     }
     @Override public void onTimeout(int startId,int type){cancelRequested=true;stopSelf(startId);}

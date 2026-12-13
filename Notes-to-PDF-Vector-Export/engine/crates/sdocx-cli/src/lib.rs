@@ -54,3 +54,23 @@ mod tests {
         let _=fs::remove_file(target);
     }
 }
+
+mod checkpoint;
+pub use checkpoint::convert_checkpointed;
+type ProgressCallback = unsafe extern "C" fn(*mut std::ffi::c_void,i32,i32)->i32;
+/// # Safety
+/// All strings and the callback context are valid until this function returns.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn notes_render_checkpointed(input:*const c_char,output:*const c_char,selection:*const c_char,dir:*const c_char,ctx:*mut std::ffi::c_void,callback:ProgressCallback)->i32{
+    if input.is_null()||output.is_null()||selection.is_null()||dir.is_null(){return -1;}
+    match catch_unwind(AssertUnwindSafe(||{
+        let input=unsafe{CStr::from_ptr(input)}.to_str().map_err(|_|())?;
+        let output=unsafe{CStr::from_ptr(output)}.to_str().map_err(|_|())?;
+        let selection=unsafe{CStr::from_ptr(selection)}.to_str().map_err(|_|())?;
+        let dir=unsafe{CStr::from_ptr(dir)}.to_str().map_err(|_|())?;
+        if input==output||selection.len()>5000{return Err(());}
+        convert_checkpointed(Path::new(input),Path::new(output),selection,Path::new(dir),|done,total|{
+            unsafe{callback(ctx,done as i32,total as i32)}!=0
+        }).map_err(|_|())
+    })){Ok(Ok(n))=>n as i32,Ok(Err(()))=>-2,Err(_)=>-3}
+}
