@@ -664,9 +664,9 @@ public final class MainActivity extends Activity {
     private void chooseAnalysis(){
         if(!ready||busy||note==null||!vectorUnlocked)return;
         new AlertDialog.Builder(this).setTitle(tr("Experimental drawing tools","Kísérleti rajzfeldolgozás"))
-            .setItems(new String[]{tr("Calibrated chart → CSV","Kalibrált diagram → CSV"),tr("Unlabeled carbon skeleton → MOL","Jelöletlen szénváz → MOL"),tr("Stored formulas → LaTeX","Tárolt képletek → LaTeX"),tr("Source page → SVG","Forrásoldal → SVG"),tr("Calibrated handwritten table → Excel","Kalibrált kézírásos táblázat → Excel"),tr("Handwritten formula → LaTeX (experimental)","Kézzel írt képlet → LaTeX (kísérleti)"),tr("Simple skeletal reaction → RXN","Egyszerű szénvázas reakció → RXN"),tr("Rectangular block diagram → Draw.io","Téglalap alakú blokkdiagram → Draw.io"),tr("Suggest ink regions → JSON","Tollvonás-régiók elkülönítése → JSON"),tr("Local neural formula OCR (model APK only)","Helyi neurális képlet-OCR (modell-APK)")},(d,w)->{
+            .setItems(new String[]{tr("Calibrated chart → CSV","Kalibrált diagram → CSV"),tr("Unlabeled carbon skeleton → MOL","Jelöletlen szénváz → MOL"),tr("Stored formulas → LaTeX","Tárolt képletek → LaTeX"),tr("Source page → SVG","Forrásoldal → SVG"),tr("Calibrated handwritten table → Excel","Kalibrált kézírásos táblázat → Excel"),tr("Handwritten formula → LaTeX (experimental)","Kézzel írt képlet → LaTeX (kísérleti)"),tr("Simple skeletal reaction → RXN","Egyszerű szénvázas reakció → RXN"),tr("Rectangular block diagram → Draw.io","Téglalap alakú blokkdiagram → Draw.io"),tr("Suggest ink regions → JSON","Tollvonás-régiók elkülönítése → JSON"),tr("Local neural formula OCR (model APK only)","Helyi neurális képlet-OCR (modell-APK)"),tr("Molecule with selected atom labels","Molekula kijelölt atomjelekkel")},(d,w)->{
                 if(w==9&&!neuralModelAvailable()){status.setText(tr("Optional model debug build and sufficient memory required.","A külön modell-tesztverzió és elegendő szabad memória szükséges."));return;}
-                analysisParameters(new String[]{"csv","mol","tex","svg","xlsx","texink","rxn","drawio","json","texneural"}[w]);
+                analysisParameters(new String[]{"csv","mol","tex","svg","xlsx","texink","rxn","drawio","json","texneural","mollabel"}[w]);
             }).show();
     }
     private boolean neuralModelAvailable(){
@@ -692,10 +692,12 @@ public final class MainActivity extends Activity {
         }
         android.widget.CheckBox multiple=new android.widget.CheckBox(this);
         multiple.setText(tr("Experimental parallel double/triple bonds","Kísérleti párhuzamos kettős/hármas kötések"));
-        if(kind.equals("mol")||kind.equals("rxn"))add(form,multiple,4);
+        if(kind.equals("mol")||kind.equals("rxn")||kind.equals("mollabel"))add(form,multiple,4);
         android.widget.EditText grid=new android.widget.EditText(this),bounds=new android.widget.EditText(this),xEdges=new android.widget.EditText(this),yEdges=new android.widget.EditText(this);
         android.widget.CheckBox autoGrid=new android.widget.CheckBox(this),borderless=new android.widget.CheckBox(this);autoGrid.setText(tr("Automatically detect ruled cells","Vonalazott cellák automatikus felismerése"));borderless.setText(tr("Borderless table: detect clear gutters","Vonalazás nélküli táblázat: üres sávok felismerése"));
         grid.setSingleLine(true);grid.setText("3,4");bounds.setSingleLine(true);bounds.setText("10,10,90,90");
+        android.widget.EditText labelRegions=new android.widget.EditText(this);labelRegions.setHint("30,10,35,15; 60,20,65,25");
+        if(kind.equals("mollabel")){add(form,text(tr("Atom-label regions (page %, left, top, right, bottom; semicolon separated)","Atomjel-régiók (oldal %, bal, felső, jobb, alsó; pontosvesszővel elválasztva)"),14,INK,false),4);add(form,labelRegions,0);}
         if(kind.equals("xlsx")){
             add(form,text(tr("Rows, columns (max 100 cells; borderless: 0 = infer)","Sorok, oszlopok (maximum 100 cella; vonalazás nélkül: 0 = becslés)"),14,INK,false),4);add(form,grid,0);
             add(form,text(tr("Table bounds in page percentages: left, top, right, bottom","Táblázat határai az oldal %-ában: bal, felső, jobb, alsó"),14,INK,false),4);add(form,bounds,0);
@@ -705,6 +707,7 @@ public final class MainActivity extends Activity {
         String warning=kind.equals("csv")?tr("Use an isolated chart. Automatic calibration requires straight axes meeting at the lower-left. Logarithmic limits must be positive. Verify candidate curves.","Különálló diagramot használj. Automatikus kalibrációhoz egyenes, bal alul találkozó tengelyek szükségesek. Logaritmikus határok pozitívak legyenek. Ellenőrizd a jelölt görbéket."):
             tr("Use an isolated unlabeled carbon skeleton. Parallel-bond detection is optional and experimental; atom labels, charges and stereochemistry are not recognized. Verify every bond.","Különálló, jelöletlen szénvázat használj. A párhuzamos többszörös kötések felismerése opcionális és kísérleti; atomjelölés, töltés és sztereokémia nem felismerhető. Ellenőrizd minden kötést.");
         if(kind.equals("texink")||kind.equals("texneural")){bounds.setText("0,0,100,100");add(form,text(tr("Formula bounds (%): left, top, right, bottom","Képlet határai (%): bal, felső, jobb, alsó"),14,INK,false),4);add(form,bounds,0);}
+        if(kind.equals("mollabel"))warning=tr("Select isolated terminal atom labels only. Bonds must not cross label regions. English ink OCR may download its model; check every proposed label.","Csak elkülönített végállású atomjeleket jelölj ki. A kötések ne keresztezzék a régiókat. Az angol kézírásmodell letöltődhet; ellenőrizz minden javasolt jelet.");
         if(kind.equals("drawio"))warning=tr("Closed rectangular blocks and straight arrows only; editable graph, no automatic transfer functions or equipment names.","Csak zárt téglalapok és egyenes nyilak; szerkeszthető gráf, automatikus átviteli függvény és berendezésnév nélkül.");
         if(kind.equals("json"))warning=tr("Suggests spatial ink clusters; unclassified regions are retained.","Térbeli tollvonáscsoportokat javasol; a nem besorolható régiókat megőrzi.");
         if(kind.equals("rxn"))warning=tr("Unlabeled carbon skeletons on each side of one horizontal arrow, optionally separated by isolated two-stroke plus signs. No chemical label or reagent OCR.","Jelöletlen szénvázak egy vízszintes reakciónyíl két oldalán, opcionálisan elkülönített, két vonásból álló pluszjelekkel. Nincs atomjel- vagy reagensfelismerés.");
@@ -732,7 +735,11 @@ public final class MainActivity extends Activity {
                         cal.put("manual",array);
                     }
                 }
-                if(kind.equals("mol")||kind.equals("rxn"))cal.put("multipleBonds",multiple.isChecked());
+                if(kind.equals("mol")||kind.equals("rxn")||kind.equals("mollabel"))cal.put("multipleBonds",multiple.isChecked());
+                if(kind.equals("mollabel")){
+                    String[] regions=labelRegions.getText().toString().split(";");if(regions.length>12)throw new IllegalArgumentException();org.json.JSONArray all=new org.json.JSONArray();
+                    for(String region:regions){String[] coordinates=region.split(",");if(coordinates.length!=4)throw new IllegalArgumentException();org.json.JSONArray r=new org.json.JSONArray();for(String coord:coordinates){double value=Double.parseDouble(coord.trim());if(!Double.isFinite(value)||value<0||value>100)throw new IllegalArgumentException();r.put(value);}all.put(r);}cal.put("labelRegions",all);
+                }
                 if(kind.equals("texink")||kind.equals("texneural")){
                     String[] bb=bounds.getText().toString().split(",");if(bb.length!=4)throw new IllegalArgumentException();
                     org.json.JSONArray border=new org.json.JSONArray();for(String s:bb){double n=Double.parseDouble(s.trim());if(!Double.isFinite(n)||n<0||n>100)throw new IllegalArgumentException();border.put(n);}cal.put("bounds",border);
@@ -769,7 +776,10 @@ public final class MainActivity extends Activity {
             TextView raw=text(content.substring(0,Math.min(1800,content.length())),11,MUTED,false);
             raw.setTypeface(Typeface.MONOSPACE);add(panel,raw,4);
             ScrollView scroll=new ScrollView(this);scroll.addView(panel);review.setView(scroll);
-            review.setNeutralButton(tr("Edit atoms","Atomok szerkesztése"),(d,w)->editAtomLabels(content));
+            review.setNeutralButton(tr("Molecule tools","Molekulaeszközök"),(d,w)->new AlertDialog.Builder(this).setTitle(tr("Molecule tools","Molekulaeszközök"))
+                .setItems(new String[]{tr("Edit atom labels","Atomjelek javítása"),tr("Formula and molar mass","Összegképlet és moláris tömeg")},(x,y)->{
+                    if(y==0){editAtomLabels(content);return;}busy=true;updateButtons();engine.evaluateJavascript("globalThis.moleculeProperties("+org.json.JSONObject.quote(content)+")",null);
+                }).setNegativeButton(android.R.string.cancel,null).show());
         }else {
             review.setMessage(kind.equals("xlsx")?summary:summary+"\n\n"+content.substring(0,Math.min(1800,content.length())));
             if(kind.equals("tex"))review.setNeutralButton(tr("Edit LaTeX","LaTeX szerkesztése"),(d,w)->{

@@ -91,3 +91,5 @@ Thirty-ninth pass: emulator smoke now performs actual APKG export-to-import roun
 Device CI and regression repair: remove ambiguous Into<String> conversion in geometry fixture; explicitly start adb server before emulator, pin its port/serial, check acceleration, use current software GPU mode and capture early exits plus verbose emulator logs. Boot failure remains unverified until rerun.
 
 Thirty-ninth pass: debug-only offline neural formula path with isolated grayscale strokes and TexTeller3 q4; conditional CI job [math-model] runs actual host inference on synthetic formula PNGs before building a distinct model APK. Low-memory devices refuse model UI. Standard APK and production remain weight-free. Host/device inference results pending, model integration not yet validated.
+
+Fortieth pass: user-marked isolated atom-label regions use ink OCR, attaching only to uniquely nearby terminal endpoints. Ambiguous regions and crossings rejected. Formula/molar-mass calculator assumes conventional neutral valence and rejects variable-valence atoms. New synthetic tests; assisted labeling, not full automatic chemical OCR.

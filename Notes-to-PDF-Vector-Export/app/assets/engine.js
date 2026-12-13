@@ -3,7 +3,7 @@ import { compose, composeNative, decodeCard } from './compose.js';
 import { unzipSync } from './fflate.js';
 import { recognizePage } from './handwriting.js';
 import { finishPdf, mergePdfs, editPdf } from './pdf-tools.js';
-import { digitizePlot, skeletalMol, relabelMol, reactionRxn } from './ink-analysis.js';
+import { digitizePlot, skeletalMol, relabelMol, reactionRxn, labeledMol, neutralMoleculeProperties } from './ink-analysis.js';
 import { analyzePlotCsv, studyNotes, arrheniusReport } from './science-tools.js';
 import { extractStoredLatex, exportSourceSvg } from './source-exports.js';
 import { recognizeGrid, spreadsheetBytes } from './table-tools.js';
@@ -164,6 +164,10 @@ export async function start(bridge) {
                 if(!bridge.prepareInk('en-US'))throw Error('English handwriting model unavailable.');
                 result=await recognizeMath(request({kind:'replay',page:page-1}),calibration.bounds,(strokes,w,h)=>bridge.recognizeInk(JSON.stringify(strokes),w,h));
             }
+            else if(kind==='mollabel'){
+                if(!bridge.prepareInk('en-US'))throw Error('English handwriting model unavailable.');
+                result=await labeledMol(request({kind:'replay',page:page-1}),calibration.labelRegions,(s,w,h)=>bridge.recognizeInk(JSON.stringify(s),w,h),{multipleBonds:calibration.multipleBonds===true});
+            }
             else if(kind==='xlsx'){
                 if(!calibration.language||!bridge.prepareInk(calibration.language))throw Error('Handwriting model unavailable.');
                 const grid=await recognizeGrid(request({kind:'replay',page:page-1}),calibration,(strokes,w,h)=>bridge.recognizeInk(JSON.stringify(strokes),w,h),()=>false,(done,total)=>onProgress('Recognizing table cells',done,total));
@@ -176,9 +180,13 @@ export async function start(bridge) {
                 const replay=request({kind:'replay',page:page-1});
                 result=kind==='drawio'?exportDrawio(replay):kind==='json'?suggestRegions(replay):kind==='csv'?digitizePlot(replay,calibration):kind==='rxn'?reactionRxn(replay,{multipleBonds:calibration?.multipleBonds===true}):skeletalMol(replay,{multipleBonds:calibration?.multipleBonds===true});
             }
-            bridge.analysisResult((kind==='texink'||kind==='texneural')?'tex':kind,result.content,result.summary);
-        }catch(error){bridge.analysisResult((kind==='texink'||kind==='texneural')?'tex':kind,'',String(error));}
+            bridge.analysisResult((kind==='texink'||kind==='texneural')?'tex':kind==='mollabel'?'mol':kind,result.content,result.summary);
+        }catch(error){bridge.analysisResult((kind==='texink'||kind==='texneural')?'tex':kind==='mollabel'?'mol':kind,'',String(error));}
         finally{session?.free();}
+    };
+    globalThis.moleculeProperties=(content)=>{
+        try{const r=neutralMoleculeProperties(content);bridge.analysisResult('md','# Neutral molecule candidate\n\nFormula: '+r.formula+'\nMolar mass: '+r.mass.toFixed(3)+' g/mol\n','Assumes conventional neutral valences and implicit hydrogen atoms; verify structure, charge and stereochemistry.');}
+        catch(error){bridge.analysisResult('md','',String(error));}
     };
     globalThis.relabelCandidate=(content,labels)=>{
         try{const r=relabelMol(content,labels);bridge.analysisResult('mol',r.content,r.summary);}

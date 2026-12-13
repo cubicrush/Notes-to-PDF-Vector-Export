@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {digitizePlot,skeletalMol,relabelMol,reactionRxn} from '../assets/ink-analysis.js';
+import {digitizePlot,skeletalMol,relabelMol,reactionRxn,labeledMol,neutralMoleculeProperties} from '../assets/ink-analysis.js';
 const replay=lines=>({width:600,height:800,strokes:lines.map(points=>({geometry:{profile:'Pen'},stroke:{points:points.map(([x,y])=>({x,y}))}}))});
 test('linear graph calibration maps source coordinates into data units',()=>{
  const r=digitizePlot(replay([[[50,450],[450,450]],[[50,450],[50,50]],[[50,450],[250,250],[450,50]]]),{xmin:0,xmax:10,ymin:0,ymax:20});
@@ -86,4 +86,21 @@ test('disconnected skeletons without a plus sign are still rejected',()=>{
  const r=replay([[[12,150],[45,128]],[[105,150],[142,122]],
  [[180,150],[320,150]],[[292,125],[320,150],[292,175]],[[380,150],[440,150]]]);
  assert.throws(()=>reactionRxn(r),/Disconnected/);
+});
+
+test('selected terminal atom label is OCRed and attached to unique endpoint',async()=>{
+ const r=replay([[[100,100],[180,100]],[[192,92],[202,92],[202,108],[192,108],[192,92]]]);
+ const result=await labeledMol(r,[[31.5,11,35,14]],()=> 'O');
+ assert.equal(result.content.split('\n')[5].slice(31,34).trim(),'O');
+ assert.match(result.summary,/1 terminal atom label/);
+});
+test('label region crossing a bond is rejected',async()=>{
+ const r=replay([[[100,100],[180,100]],[[192,92],[202,92],[202,108],[192,108],[192,92]]]);
+ await assert.rejects(labeledMol(r,[[25,10,35,15]],()=> 'O'),/crosses/);
+});
+test('neutral formula and molar mass are calculated after correction',()=>{
+ const raw=skeletalMol(replay([[[100,100],[150,70],[200,100]]]));
+ const result=neutralMoleculeProperties(relabelMol(raw.content,'3: O').content);
+ assert.equal(result.formula,'C2H6O');assert.ok(Math.abs(result.mass-46.069)<.001);
+ assert.throws(()=>neutralMoleculeProperties(relabelMol(raw.content,'3: S').content),/ambiguous/);
 });
