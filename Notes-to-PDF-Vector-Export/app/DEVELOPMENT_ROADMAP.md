@@ -89,3 +89,5 @@ Thirty-eighth pass: restricted legacy APKG text import, read-only schema-11 SQLi
 Thirty-ninth pass: emulator smoke now performs actual APKG export-to-import roundtrip (one plain text card imported and one media card excluded), checks HTML entity decoding and answer preservation, and asserts native 600-point page width. Exact own-template answer prefix removal avoids changing ordinary imported answers. Runtime verification still depends on emulator execution.
 
 Device CI and regression repair: remove ambiguous Into<String> conversion in geometry fixture; explicitly start adb server before emulator, pin its port/serial, check acceleration, use current software GPU mode and capture early exits plus verbose emulator logs. Boot failure remains unverified until rerun.
+
+Thirty-ninth pass: debug-only offline neural formula path with isolated grayscale strokes and TexTeller3 q4; conditional CI job [math-model] runs actual host inference on synthetic formula PNGs before building a distinct model APK. Low-memory devices refuse model UI. Standard APK and production remain weight-free. Host/device inference results pending, model integration not yet validated.

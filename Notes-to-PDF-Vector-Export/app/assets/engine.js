@@ -7,7 +7,7 @@ import { digitizePlot, skeletalMol, relabelMol, reactionRxn } from './ink-analys
 import { analyzePlotCsv, studyNotes, arrheniusReport } from './science-tools.js';
 import { extractStoredLatex, exportSourceSvg } from './source-exports.js';
 import { recognizeGrid, spreadsheetBytes } from './table-tools.js';
-import { recognizeMath } from './math-ink.js';
+import { recognizeMath,formulaPixels } from './math-ink.js';
 import { exportDrawio,suggestRegions } from './diagram-tools.js';
 
 const diagnosticFields = [
@@ -154,6 +154,12 @@ export async function start(bridge) {
             let result;
             if(kind==='tex')result=extractStoredLatex(request,page-1);
             else if(kind==='svg')result=exportSourceSvg(request,page-1);
+            else if(kind==='texneural'){
+                const gray=formulaPixels(request({kind:'replay',page:page-1}),calibration.bounds);
+                session.free();session=undefined;
+                const {recognizeNeuralFormula}=await import('./math-neural.js');
+                result=await recognizeNeuralFormula(gray,phase=>onProgress(phase,0,0));
+            }
             else if(kind==='texink'){
                 if(!bridge.prepareInk('en-US'))throw Error('English handwriting model unavailable.');
                 result=await recognizeMath(request({kind:'replay',page:page-1}),calibration.bounds,(strokes,w,h)=>bridge.recognizeInk(JSON.stringify(strokes),w,h));
@@ -170,8 +176,8 @@ export async function start(bridge) {
                 const replay=request({kind:'replay',page:page-1});
                 result=kind==='drawio'?exportDrawio(replay):kind==='json'?suggestRegions(replay):kind==='csv'?digitizePlot(replay,calibration):kind==='rxn'?reactionRxn(replay,{multipleBonds:calibration?.multipleBonds===true}):skeletalMol(replay,{multipleBonds:calibration?.multipleBonds===true});
             }
-            bridge.analysisResult(kind==='texink'?'tex':kind,result.content,result.summary);
-        }catch(error){bridge.analysisResult(kind==='texink'?'tex':kind,'',String(error));}
+            bridge.analysisResult((kind==='texink'||kind==='texneural')?'tex':kind,result.content,result.summary);
+        }catch(error){bridge.analysisResult((kind==='texink'||kind==='texneural')?'tex':kind,'',String(error));}
         finally{session?.free();}
     };
     globalThis.relabelCandidate=(content,labels)=>{

@@ -277,6 +277,70 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+  math-model:
+    name: Optional offline neural math benchmark and debug APK
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[math-model]')
+    needs: [android, rust, native-android]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: Notes-to-PDF-Vector-Export
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: rust-wasm-browser-engine
+          path: Notes-to-PDF-Vector-Export/app/assets
+      - uses: actions/download-artifact@v4
+        with:
+          name: android-native-libs
+          path: Notes-to-PDF-Vector-Export/app/src/debug/jniLibs
+      - name: Fetch pinned optional model and generate synthetic images
+        working-directory: Notes-to-PDF-Vector-Export/app
+        run: |
+          bash tools/prepare-math-model.sh src/debug/assets/ml
+          python3 -m pip install --break-system-packages Pillow
+          python3 tools/math-synthetic-fixtures.py
+      - name: Execute actual offline CPU inference
+        working-directory: Notes-to-PDF-Vector-Export/app
+        run: |
+          mkdir -p math-report
+          node tools/math-model-benchmark.mjs src/debug/assets/ml/models math-fixtures/manifest.json math-report/report.json
+          cat math-report/report.json
+          node -e 'const r=require("./math-report/report.json");if(!r.results.some(x=>x.exact))process.exit(1)'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: math-model-benchmark
+          path: Notes-to-PDF-Vector-Export/app/math-report/
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Build optional debug APK with local model assets
+        env:
+          NOTES_CI_MAVEN_MIRROR: '1'
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0"
+          bash gradlew --no-daemon :app:assembleDebug
+          unzip -Z1 app/build/outputs/apk/debug/app-debug.apk | grep -Fx 'assets/ml/models/onnx-community/TexTeller3-ONNX/onnx/encoder_model_q4.onnx'
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify app/build/outputs/apk/debug/app-debug.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: notes-to-pdf-neural-math-debug-apk
+          path: Notes-to-PDF-Vector-Export/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
+
   rust:
     name: Rust / WebAssembly build
     runs-on: ubuntu-24.04

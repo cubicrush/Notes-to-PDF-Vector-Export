@@ -321,6 +321,7 @@ public final class MainActivity extends Activity {
                         case "/Roboto-Regular.ttf": return asset("Roboto-Regular.ttf", "font/ttf", null);
                         case "/fflate.js": return asset("fflate.js", "text/javascript", "utf-8");
                         case "/engine.js": return asset("engine.js", "text/javascript", "utf-8");
+                        case "/math-neural.js": return asset("math-neural.js", "text/javascript", "utf-8");
                         case "/math-ink.js": return asset("math-ink.js", "text/javascript", "utf-8");
                         case "/table-tools.js": return asset("table-tools.js", "text/javascript", "utf-8");
                         case "/source-exports.js": return asset("source-exports.js", "text/javascript", "utf-8");
@@ -340,6 +341,10 @@ public final class MainActivity extends Activity {
                                     Collections.singletonMap("Cache-Control", "no-store"), data);
                         default:
                             String path = url.getPath();
+                            if(BuildConfig.DEMO_ADS && path!=null && path.matches("/ml/[A-Za-z0-9_./-]+") && !path.contains("..")){
+                                String mime=path.endsWith(".wasm")?"application/wasm":path.endsWith(".js")||path.endsWith(".mjs")?"text/javascript":path.endsWith(".json")?"application/json":"application/octet-stream";
+                                return asset(path.substring(1),mime,null);
+                            }
                             if (merging && path != null && path.matches("/merge/[0-9]{1,2}")) {
                                 int index = Integer.parseInt(path.substring(7));
                                 java.util.List<Uri> sources = mergeInputs;
@@ -659,7 +664,17 @@ public final class MainActivity extends Activity {
     private void chooseAnalysis(){
         if(!ready||busy||note==null||!vectorUnlocked)return;
         new AlertDialog.Builder(this).setTitle(tr("Experimental drawing tools","Kísérleti rajzfeldolgozás"))
-            .setItems(new String[]{tr("Calibrated chart → CSV","Kalibrált diagram → CSV"),tr("Unlabeled carbon skeleton → MOL","Jelöletlen szénváz → MOL"),tr("Stored formulas → LaTeX","Tárolt képletek → LaTeX"),tr("Source page → SVG","Forrásoldal → SVG"),tr("Calibrated handwritten table → Excel","Kalibrált kézírásos táblázat → Excel"),tr("Handwritten formula → LaTeX (experimental)","Kézzel írt képlet → LaTeX (kísérleti)"),tr("Simple skeletal reaction → RXN","Egyszerű szénvázas reakció → RXN"),tr("Rectangular block diagram → Draw.io","Téglalap alakú blokkdiagram → Draw.io"),tr("Suggest ink regions → JSON","Tollvonás-régiók elkülönítése → JSON")},(d,w)->analysisParameters(new String[]{"csv","mol","tex","svg","xlsx","texink","rxn","drawio","json"}[w])).show();
+            .setItems(new String[]{tr("Calibrated chart → CSV","Kalibrált diagram → CSV"),tr("Unlabeled carbon skeleton → MOL","Jelöletlen szénváz → MOL"),tr("Stored formulas → LaTeX","Tárolt képletek → LaTeX"),tr("Source page → SVG","Forrásoldal → SVG"),tr("Calibrated handwritten table → Excel","Kalibrált kézírásos táblázat → Excel"),tr("Handwritten formula → LaTeX (experimental)","Kézzel írt képlet → LaTeX (kísérleti)"),tr("Simple skeletal reaction → RXN","Egyszerű szénvázas reakció → RXN"),tr("Rectangular block diagram → Draw.io","Téglalap alakú blokkdiagram → Draw.io"),tr("Suggest ink regions → JSON","Tollvonás-régiók elkülönítése → JSON"),tr("Local neural formula OCR (model APK only)","Helyi neurális képlet-OCR (modell-APK)")},(d,w)->{
+                if(w==9&&!neuralModelAvailable()){status.setText(tr("Optional model debug build and sufficient memory required.","A külön modell-tesztverzió és elegendő szabad memória szükséges."));return;}
+                analysisParameters(new String[]{"csv","mol","tex","svg","xlsx","texink","rxn","drawio","json","texneural"}[w]);
+            }).show();
+    }
+    private boolean neuralModelAvailable(){
+        if(!BuildConfig.DEMO_ADS)return false;
+        android.app.ActivityManager am=getSystemService(android.app.ActivityManager.class);if(am==null||am.isLowRamDevice())return false;
+        android.app.ActivityManager.MemoryInfo info=new android.app.ActivityManager.MemoryInfo();am.getMemoryInfo(info);
+        if(info.lowMemory||info.availMem<2500L*1024*1024)return false;
+        try(InputStream ignored=getAssets().open("ml/models/onnx-community/TexTeller3-ONNX/config.json")){return true;}catch(IOException ex){return false;}
     }
     private void analysisParameters(String kind){
         LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);form.setPadding(dp(20),dp(8),dp(20),dp(8));
@@ -689,11 +704,12 @@ public final class MainActivity extends Activity {
         }
         String warning=kind.equals("csv")?tr("Use an isolated chart. Automatic calibration requires straight axes meeting at the lower-left. Logarithmic limits must be positive. Verify candidate curves.","Különálló diagramot használj. Automatikus kalibrációhoz egyenes, bal alul találkozó tengelyek szükségesek. Logaritmikus határok pozitívak legyenek. Ellenőrizd a jelölt görbéket."):
             tr("Use an isolated unlabeled carbon skeleton. Parallel-bond detection is optional and experimental; atom labels, charges and stereochemistry are not recognized. Verify every bond.","Különálló, jelöletlen szénvázat használj. A párhuzamos többszörös kötések felismerése opcionális és kísérleti; atomjelölés, töltés és sztereokémia nem felismerhető. Ellenőrizd minden kötést.");
-        if(kind.equals("texink")){bounds.setText("0,0,100,100");add(form,text(tr("Formula bounds (%): left, top, right, bottom","Képlet határai (%): bal, felső, jobb, alsó"),14,INK,false),4);add(form,bounds,0);}
+        if(kind.equals("texink")||kind.equals("texneural")){bounds.setText("0,0,100,100");add(form,text(tr("Formula bounds (%): left, top, right, bottom","Képlet határai (%): bal, felső, jobb, alsó"),14,INK,false),4);add(form,bounds,0);}
         if(kind.equals("drawio"))warning=tr("Closed rectangular blocks and straight arrows only; editable graph, no automatic transfer functions or equipment names.","Csak zárt téglalapok és egyenes nyilak; szerkeszthető gráf, automatikus átviteli függvény és berendezésnév nélkül.");
         if(kind.equals("json"))warning=tr("Suggests spatial ink clusters; unclassified regions are retained.","Térbeli tollvonáscsoportokat javasol; a nem besorolható régiókat megőrzi.");
         if(kind.equals("rxn"))warning=tr("Unlabeled carbon skeletons on each side of one horizontal arrow, optionally separated by isolated two-stroke plus signs. No chemical label or reagent OCR.","Jelöletlen szénvázak egy vízszintes reakciónyíl két oldalán, opcionálisan elkülönített, két vonásból álló pluszjelekkel. Nincs atomjel- vagy reagensfelismerés.");
         if(kind.equals("texink"))warning=tr("Select one complete formula. English handwriting model may download on first use. Fractions and simple indices are experimental; verify every symbol. No arbitrary equation recognition yet.","Egy teljes képletet jelölj ki. Az angol kézírásmodell első használatkor letöltődhet. A törtek és egyszerű indexek felismerése kísérleti; ellenőrizz minden jelet. Általános képletfelismerés még nincs.");
+        if(kind.equals("texneural"))warning=tr("Experimental offline neural model. Select one complete handwritten formula. Memory intensive; verify raw LaTeX.","Kísérleti offline neurális modell. Egy teljes képletet jelölj ki. Nagy memóriaigényű; ellenőrizd a nyers LaTeX kimenetet.");
         if(kind.equals("xlsx"))warning=tr("Equal or unequal rectangular cells. Auto detection requires a tightly selected ruled table; ambiguous broken borders are rejected. Select handwriting language first. Review results.","Egyforma vagy eltérő méretű téglalap alakú cellák. Automatikus felismeréshez szorosan körülhatárolt, vonalazott táblázat szükséges; a bizonytalan határokat elutasítja. Válaszd ki előre a kézírás nyelvét. Ellenőrizd az eredményt.");
         if(kind.equals("tex"))warning=tr("Exports existing Samsung Formula LaTeX metadata, not arbitrary handwriting OCR.","A Samsung Formula objektumok meglévő LaTeX-adatait exportálja, nem általános képlet-OCR.");
         if(kind.equals("svg"))warning=tr("Native vector page output. Some PDF-specific corrections are not applied.","Natív vektoros oldalkimenet. Bizonyos PDF-specifikus korrekciók nem érvényesülnek.");
@@ -717,7 +733,7 @@ public final class MainActivity extends Activity {
                     }
                 }
                 if(kind.equals("mol")||kind.equals("rxn"))cal.put("multipleBonds",multiple.isChecked());
-                if(kind.equals("texink")){
+                if(kind.equals("texink")||kind.equals("texneural")){
                     String[] bb=bounds.getText().toString().split(",");if(bb.length!=4)throw new IllegalArgumentException();
                     org.json.JSONArray border=new org.json.JSONArray();for(String s:bb){double n=Double.parseDouble(s.trim());if(!Double.isFinite(n)||n<0||n>100)throw new IllegalArgumentException();border.put(n);}cal.put("bounds",border);
                 }

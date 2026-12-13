@@ -105,6 +105,24 @@ function collect(replay,bounds){
  if(!out.length)throw Error('No formula strokes in region.');
  return out;
 }
+// Isolated pen-stroke crop, preserving aspect ratio on white.
+export function formulaPixels(replay,bounds){
+ const ss=collect(replay,bounds),q=union(ss),w=Math.max(1,q.r-q.l),h=Math.max(1,q.b-q.t);
+ const canvas=document.createElement('canvas');canvas.width=448;canvas.height=448;
+ const ctx=canvas.getContext('2d',{willReadFrequently:true});if(!ctx)throw Error('Canvas unavailable.');
+ ctx.fillStyle='white';ctx.fillRect(0,0,448,448);
+ const scale=Math.min(400/w,400/h),ox=(448-w*scale)/2,oy=(448-h*scale)/2;
+ ctx.strokeStyle='black';ctx.fillStyle='black';ctx.lineWidth=2.8;ctx.lineCap='round';ctx.lineJoin='round';
+ for(const s of ss){
+  const p=s.pts.map(p=>[ox+(p.x-q.l)*scale,oy+(p.y-q.t)*scale]);
+  ctx.beginPath();ctx.moveTo(...p[0]);
+  if(p.length===1){ctx.arc(p[0][0],p[0][1],1.4,0,Math.PI*2);ctx.fill();}
+  else{for(const pt of p.slice(1))ctx.lineTo(...pt);ctx.stroke();}
+ }
+ const rgba=ctx.getImageData(0,0,448,448).data,gray=new Uint8ClampedArray(448*448);
+ for(let i=0;i<gray.length;i++)gray[i]=rgba[4*i];
+ return gray;
+}
 export async function recognizeMath(replay,bounds,recognize){
  const strokes=collect(replay,bounds);let reads=0,structures=0;
  async function read(ss){
