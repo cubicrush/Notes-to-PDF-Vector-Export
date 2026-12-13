@@ -74,3 +74,16 @@ test('reaction arrow pointing left reverses reactant and product',()=>{
 test('reaction refuses a shaft without arrowhead',()=>{
  assert.throws(()=>reactionRxn(replay([[[30,150],[75,120]],[[180,150],[320,150]],[[380,150],[440,150]]])),/unambiguous/);
 });
+
+test('explicit isolated plus signs separate multiple reactants and products',()=>{
+ const r=replay([[[12,150],[45,128]],[[75,142],[75,158]],[[67,150],[83,150]],[[105,150],[142,122]],
+ [[180,150],[320,150]],[[292,125],[320,150],[292,175]],
+ [[350,150],[385,125]],[[415,142],[415,158]],[[407,150],[423,150]],[[455,150],[490,130]]]);
+ const result=reactionRxn(r);
+ assert.match(result.content,/\n  2  2\n/);assert.equal(result.content.split('$MOL').length,5);
+});
+test('disconnected skeletons without a plus sign are still rejected',()=>{
+ const r=replay([[[12,150],[45,128]],[[105,150],[142,122]],
+ [[180,150],[320,150]],[[292,125],[320,150],[292,175]],[[380,150],[440,150]]]);
+ assert.throws(()=>reactionRxn(r),/Disconnected/);
+});

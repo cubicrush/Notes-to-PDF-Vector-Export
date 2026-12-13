@@ -206,8 +206,45 @@ export function relabelMol(content,spec){
  return {content:lines.join('\n'),summary:n+' atoms, '+m+' bonds; manually assigned atom labels. Neutral valence bounds checked; verify hydrogen counts, charges and stereochemistry separately.'};
 }
 
-// First reaction candidate: one isolated skeletal molecule on each side of a
-// clearly drawn horizontal arrow. Labels, reagents and atom mapping are not inferred.
+// Separate skeletons only at isolated, explicit '+' signs made from two strokes.
+// No automatic splitting of a disconnected molecule, labels, or coefficients.
+function reactionComponents(side,unit){
+ const bounds=side.map(p=>({p,l:Math.min(...p.map(q=>q.x)),r:Math.max(...p.map(q=>q.x)),t:Math.min(...p.map(q=>q.y)),b:Math.max(...p.map(q=>q.y))}));
+ const candidates=[];
+ for(let i=0;i<bounds.length;i++){
+  const h=bounds[i],w=h.r-h.l;
+  if(w<unit*2||w>unit*15||h.b-h.t>unit||!straight(h.p,unit))continue;
+  for(let j=0;j<bounds.length;j++){
+   if(i===j)continue;
+   const v=bounds[j],height=v.b-v.t;
+   if(height<unit*2||height>unit*15||v.r-v.l>unit||!straight(v.p,unit))continue;
+   if(height/w<.55||height/w>1.8)continue;
+   const x=(v.l+v.r)/2,y=(h.t+h.b)/2;
+   if(Math.abs(x-(h.l+h.r)/2)>w*.18||Math.abs(y-(v.t+v.b)/2)>height*.18)continue;
+   const l=Math.min(h.l,v.l),r=Math.max(h.r,v.r),t=Math.min(h.t,v.t),b=Math.max(h.b,v.b);
+   // A plus must be separated from *all* neighboring ink in x, not a bond crossing.
+   if(bounds.some((s,k)=>k!==i&&k!==j&&s.r>=l-unit&&s.l<=r+unit))continue;
+   candidates.push({i,j,l,r,x});
+  }
+ }
+ if(!candidates.length)return [side];
+ if(candidates.length>7)throw Error('Too many reaction components.');
+ const used=new Set();
+ candidates.sort((a,b)=>a.x-b.x);
+ for(const c of candidates){if(used.has(c.i)||used.has(c.j))throw Error('Ambiguous component separator.');used.add(c.i);used.add(c.j);}
+ const groups=Array.from({length:candidates.length+1},()=>[]);
+ bounds.forEach((s,i)=>{
+  if(used.has(i))return;
+  let k=0;
+  while(k<candidates.length&&s.l>candidates[k].r+unit)k++;
+  if(k<candidates.length&&s.r>=candidates[k].l-unit)throw Error('Ink overlaps reaction separator.');
+  groups[k].push(s.p);
+ });
+ if(groups.some(g=>!g.length))throw Error('Missing reaction component.');
+ return groups;
+}
+// One clearly drawn horizontal arrow and optional isolated plus separators.
+// Labels, reagents, charges and atom mapping are not inferred.
 export function reactionRxn(replay,{multipleBonds=false}={}){
  const all=strokes(replay),unit=Math.max(1,Math.min(replay.width,replay.height)*.006);
  const candidates=[];
@@ -245,6 +282,11 @@ export function reactionRxn(replay,{multipleBonds=false}={}){
  }
  if(!left.length||!right.length)throw Error('A molecule is required on both sides.');
  const mol=ss=>skeletalMol({width:replay.width,height:replay.height,strokes:ss.map(points=>({stroke:{points}}))},{multipleBonds}).content.trimEnd();
- const first=mol(c.direction>0?left:right),second=mol(c.direction>0?right:left);
- return {content:['$RXN','Experimental reaction candidate','Notes to PDF','','  1  1','$MOL',first,'$MOL',second,''].join('\n'),summary:'One reactant and one product, inferred arrow direction. Unlabeled carbon skeletons only. No reagent, atom mapping, stoichiometry or charge recognition; review both structures.'};
+ const reactants=reactionComponents(c.direction>0?left:right,unit).map(mol);
+ const products=reactionComponents(c.direction>0?right:left,unit).map(mol);
+ const count=n=>String(n).padStart(3);
+ const lines=['$RXN','Experimental reaction candidate','Notes to PDF','',count(reactants.length)+count(products.length)];
+ for(const molecule of [...reactants,...products])lines.push('$MOL',molecule);
+ lines.push('');
+ return {content:lines.join('\n'),summary:reactants.length+' reactant(s), '+products.length+' product(s), inferred arrow direction and explicit plus separators. Unlabeled carbon skeletons only. No reagent, atom mapping, stoichiometry or charge recognition; review every structure.'};
 }
