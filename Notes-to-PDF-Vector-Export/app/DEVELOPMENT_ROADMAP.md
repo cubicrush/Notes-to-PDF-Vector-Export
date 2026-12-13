@@ -1,0 +1,11 @@
+# Selected feature development
+Development branch only; test ads and separate debug package. No production release.
+
+Implemented first pass:
+- Final-output page ranges (1-based; original order; validation after conversion). Not secure redaction. Links to omitted pages, forms and imported outline preservation need dedicated tests.
+- Existing PDF merge in system picker order with confirmation, up to 30 sources; vector page copying, not note ad bypass. Encrypted PDFs unsupported; complex annotations/forms may not survive copying.
+- Native page-by-page PDF preview; page bookmarks for vector output/merge, not raster output. Generic page labels, not semantic heading recognition.
+- Recognized handwriting as TXT, Markdown and minimal DOCX; not typeset formula recovery. Explicit opt-in local text index, up to 100 entries and 2M characters total; clear via search dialog.
+- Cooperative cancel and phase-level estimated remaining time; synchronous WASM render cannot be interrupted mid-call. Not a foreground service.
+- English/Hungarian primary controls; remaining dialogs need translation.
+Pending: continuous note fixtures and segmentation, foreground-service lifecycle, semantic TOC, more pen/object parity, chemical and diagram recognition. No claim of completion for these.

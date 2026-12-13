@@ -2,13 +2,14 @@ import init, { DocumentSession } from './sdocx.js';
 import { compose, decodeCard } from './compose.js';
 import { unzipSync } from './fflate.js';
 import { recognizePage } from './handwriting.js';
+import { finishPdf, mergePdfs } from './pdf-tools.js';
 
 const diagnosticFields = [
     'text_diagnostics', 'object_diagnostics', 'geometry_diagnostics',
     'background_diagnostics', 'paint_diagnostics',
 ];
 
-export async function convert(bytes, {fontBytes,onRendered,recognizeInk,onInkProgress} = {}) {
+export async function convert(bytes, {fontBytes,onRendered,recognizeInk,onInkProgress,onProgress,cancelled=()=>false} = {}) {
     if (!fontBytes) {const r=await fetch(new URL("./Roboto-Regular.ttf",import.meta.url));if(!r.ok)throw new Error("Could not load the font.");fontBytes=new Uint8Array(await r.arrayBuffer());}
     const session = new DocumentSession(bytes);
     try {
@@ -16,19 +17,22 @@ export async function convert(bytes, {fontBytes,onRendered,recognizeInk,onInkPro
         if (!pages.length) throw new Error('This note has no exportable pages.');
         const info=JSON.parse(session.debug('{"kind":"document"}'));
         const pageInfo=[];
-        for(let i=0;i<session.page_count;i++){const p=JSON.parse(session.debug(JSON.stringify({kind:'page',page:i})));p.semanticObjects=(p.semanticObjects||[]).filter(o=>!o.content?.Stroke);pageInfo.push(p);}
+        for(let i=0;i<session.page_count;i++){if(cancelled())throw Error('Export cancelled.');const p=JSON.parse(session.debug(JSON.stringify({kind:'page',page:i})));p.semanticObjects=(p.semanticObjects||[]).filter(o=>!o.content?.Stroke);pageInfo.push(p);onProgress?.('Inspecting pages',i+1,session.page_count);}
         let inkCount=0,inkFailed=0;
         if(recognizeInk){
             for(let i=0;i<pageInfo.length;i++){
                 try{
-                    onInkProgress?.(i+1,pageInfo.length);
+                    if(cancelled())throw Error('Export cancelled.');
+                    onInkProgress?.(i,pageInfo.length);
                     const replay=JSON.parse(session.debug(JSON.stringify({kind:'replay',page:i})));
-                    const recognized=await recognizePage(replay,recognizeInk);
+                    const recognized=await recognizePage(replay,(...args)=>{if(cancelled())return '';return recognizeInk(...args);});
                     pageInfo[i].handwriting=recognized.lines;
                     inkCount+=recognized.lines.length;inkFailed+=recognized.failed;
                 }catch{inkFailed++;}
             }
         }
+        if(cancelled())throw Error('Export cancelled.');
+        onProgress?.('Rendering PDF',0,0);
         const issues=info.diagnostics.diagnostics.filter(d=>d.code==='UnsupportedObjectType'&&/Web \(type 13\)/.test(d.message));
         if(issues.length){const entries=unzipSync(bytes,{filter:f=>f.name.endsWith('.page')});
           for(const issue of issues){const i=info.metadata.page_ids.indexOf(issue.archive_entry.replace(/\.page$/,''));const m=issue.message.match(/at 0x([0-9a-f]+)/i);if(i<0||!m)throw new Error('Unknown web card.');const obj=JSON.parse(session.debug(JSON.stringify({kind:'object',page:i,offset:parseInt(m[1],16)})));(pageInfo[i].webCards ||= []).push(decodeCard(entries[issue.archive_entry],obj));}}
@@ -39,8 +43,11 @@ export async function convert(bytes, {fontBytes,onRendered,recognizeInk,onInkPro
         const { diagnostics } = info;
         const missingImages = diagnostics.diagnostics.some(issue => issue.code === 'UnresolvedImageMedia');
         if(onRendered)onRendered(output.bytes,info,pageInfo);
+        if(cancelled())throw Error('Export cancelled.');
+        onProgress?.('Composing PDF',0,0);
         const fixed=await compose(bytes,output.bytes,info,pageInfo,{fontBytes});
-        return { bytes: fixed.bytes, pages: fixed.report.pages, affected, missingImages, report:fixed.report, inkCount:fixed.report.handwritingLines||0, inkFailed:inkFailed+Math.max(0,inkCount-(fixed.report.handwritingLines||0)) };
+        if(cancelled())throw Error('Export cancelled.');
+        return { bytes: fixed.bytes, pages: fixed.report.pages, affected, missingImages, textPages:pageInfo.slice(0,fixed.report.pages).map(p=>(p.handwriting||[]).map(l=>l.text).join('\n')), report:fixed.report, inkCount:fixed.report.handwritingLines||0, inkFailed:inkFailed+Math.max(0,inkCount-(fixed.report.handwritingLines||0)) };
     } finally {
         session.free();
     }
@@ -55,33 +62,45 @@ export async function start(bridge) {
         return;
     }
 
-    globalThis.exportNote = async (language='') => {
-        try {
-            const response = await fetch('/note', { cache: 'no-store' });
-            if (!response.ok) throw new Error('The selected file could not be read.');
-            const noteBytes=new Uint8Array(await response.arrayBuffer());
-            const enabled=!!language && bridge.prepareInk(language);
-            const result = await convert(noteBytes,enabled?{
-                recognizeInk:(strokes,width,height)=>bridge.recognizeInk(JSON.stringify(strokes),width,height),
-                onInkProgress:(page,total)=>bridge.inkProgress(page,total)
-            }:{});
-            const inkReport=!language?'':!enabled?'Handwriting model unavailable; normal vector PDF created.':
-                'Handwriting: '+result.inkCount+' recognized text regions'+(result.inkFailed?', '+result.inkFailed+' skipped or failed':'')+'. Recognition may contain errors.';
-            const pdfBytes = result.bytes;
-            if (!bridge.begin()) throw new Error('Could not open the temporary PDF.');
-            const chunkSize = 24 * 1024;
-            for (let offset = 0; offset < pdfBytes.length; offset += chunkSize) {
-                const data = pdfBytes.subarray(offset, offset + chunkSize);
-                if (!bridge.chunk(btoa(String.fromCharCode(...data)))) {
-                    throw new Error('Could not write the temporary PDF.');
-                }
-            }
-            const affected = result.affected.slice(0, 15).join(', ')
-                + (result.affected.length > 15 ? ', …' : '');
-            bridge.finish(result.pages, affected, result.missingImages, inkReport);
-        } catch (error) {
-            bridge.error('Could not convert the note.', String(error));
+    const cancelled=()=>bridge.isCancelled();
+    const onProgress=(phase,done,total)=>bridge.workProgress(phase,done,total);
+    function write(bytes){
+        if(cancelled())throw Error('Export cancelled.');
+        if(!bridge.begin())throw Error('Could not open the temporary PDF.');
+        const chunkSize=24*1024;
+        for(let offset=0;offset<bytes.length;offset+=chunkSize){
+            if(cancelled())throw Error('Export cancelled.');
+            if(!bridge.chunk(btoa(String.fromCharCode(...bytes.subarray(offset,offset+chunkSize)))))throw Error('Could not write temporary PDF.');
         }
+    }
+    globalThis.exportNote = async (language='',spec='',bookmarks=false) => {
+        try {
+            const response=await fetch('/note',{cache:'no-store'});
+            if(!response.ok)throw Error('The selected file could not be read.');
+            const noteBytes=new Uint8Array(await response.arrayBuffer());
+            const enabled=!!language&&bridge.prepareInk(language);
+            const result=await convert(noteBytes,{
+                cancelled,onProgress,
+                ...(enabled?{recognizeInk:(strokes,width,height)=>bridge.recognizeInk(JSON.stringify(strokes),width,height),
+                onInkProgress:(page,total)=>onProgress('Recognizing handwriting',page,total)}:{})
+            });
+            const selected=await finishPdf(result.bytes,spec,bookmarks);
+            const inkReport=!language?'':!enabled?'Handwriting model unavailable; normal PDF created.':
+                'Handwriting recognition may contain errors.';
+            const selectedText=selected.indexes.map(i=>({page:i+1,text:result.textPages[i]||''})).filter(p=>p.text.trim());
+            const encoded=JSON.stringify(selectedText);
+            if(encoded.length<=2000000)bridge.setRecognizedText(encoded);
+            write(selected.bytes);
+            const affected=selected.indexes.filter(i=>result.affected.includes(i+1)).slice(0,15).map(i=>i+1).join(', ');
+            bridge.finish(selected.indexes.length,affected,result.missingImages,inkReport);
+        }catch(error){bridge.error('Could not convert the note.',String(error));}
+    };
+    globalThis.mergeSelectedPdfs=async (count,bookmarks)=>{
+        try{
+            const r=await mergePdfs(count,bookmarks,(done,total)=>onProgress('Merging PDFs',done,total),cancelled);
+            write(r.bytes);
+            bridge.finish(r.pages,'',false,'');
+        }catch(error){bridge.error('Could not merge PDFs.',String(error));}
     };
     bridge.ready();
 }
