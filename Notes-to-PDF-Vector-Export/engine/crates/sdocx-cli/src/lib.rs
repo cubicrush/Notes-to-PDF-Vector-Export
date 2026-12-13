@@ -70,7 +70,7 @@ pub unsafe extern "C" fn notes_render_checkpointed(input:*const c_char,output:*c
         let dir=unsafe{CStr::from_ptr(dir)}.to_str().map_err(|_|())?;
         if input==output||selection.len()>5000{return Err(());}
         convert_checkpointed(Path::new(input),Path::new(output),selection,Path::new(dir),|done,total|{
-            unsafe{callback(ctx,done as i32,total as i32)}!=0
+            (unsafe{callback(ctx,done as i32,total as i32)})!=0
         }).map_err(|_|())
     })){Ok(Ok(n))=>n as i32,Ok(Err(()))=>-2,Err(_)=>-3}
 }

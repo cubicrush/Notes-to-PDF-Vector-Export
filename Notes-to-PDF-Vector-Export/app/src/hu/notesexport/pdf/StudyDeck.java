@@ -20,37 +20,40 @@ final class StudyDeck {
     private static JSONObject card(String front,String back,String source)throws JSONException{
         return new JSONObject().put("id",UUID.randomUUID().toString()).put("front",front).put("back",back).put("source",source).put("box",0).put("due",0L);
     }
-    static int add(Context ctx,String title,JSONArray candidates,boolean[] selected)throws JSONException{
+    static String subject(JSONObject c){return c.optString("subject","").trim();}
+    static String normalizeSubject(String s)throws JSONException{String v=s.trim();if(v.length()>80)throw new JSONException("Subject too long");return v;}
+    static int add(Context ctx,String title,JSONArray candidates,boolean[] selected,String subject)throws JSONException{
+        subject=normalizeSubject(subject);
         JSONArray all=read(ctx);int count=0;
         if(candidates.length()>100||candidates.length()!=selected.length)throw new JSONException("Invalid candidates");
         for(int i=0;i<candidates.length();i++)if(selected[i]){
             JSONObject c=candidates.getJSONObject(i);String front=c.getString("front").trim(),back=c.getString("back").trim();
             if(!valid(front,back)||duplicate(all,front,back,null))continue;
             String source=title+" · p. "+c.getInt("page");
-            all.put(card(front,back,source));count++;
+            all.put(card(front,back,source).put("subject",subject));count++;
         }
         save(ctx,all);return count;
     }
-    static JSONObject nextDue(Context ctx,long now)throws JSONException{
+    static JSONObject nextDue(Context ctx,long now,String subject)throws JSONException{
         JSONArray all=read(ctx);JSONObject next=null;
         for(int i=0;i<all.length();i++){
-            JSONObject c=all.getJSONObject(i);long due=c.optLong("due",0);
+            JSONObject c=all.getJSONObject(i);if(subject!=null&&!subject.equals(subject(c)))continue;long due=c.optLong("due",0);
             if(due<=now&&(next==null||due<next.optLong("due",0)))next=c;
         }return next;
     }
     static void rate(Context ctx,String id,boolean known,long now)throws JSONException{
         JSONArray all=read(ctx);for(int i=0;i<all.length();i++){
             JSONObject c=all.getJSONObject(i);if(!id.equals(c.optString("id")))continue;
-            int box=c.optInt("box",0);c.put("due",StudySchedule.nextDue(now,box,known));c.put("box",StudySchedule.nextBox(box,known));save(ctx,all);return;
+            int box=c.optInt("box",0);c.put("reviews",Math.min(1000000,c.optInt("reviews",0)+1));if(known)c.put("correct",Math.min(1000000,c.optInt("correct",0)+1));c.put("due",StudySchedule.nextDue(now,box,known));c.put("box",StudySchedule.nextBox(box,known));save(ctx,all);return;
         }throw new JSONException("Card not found");
     }
-    static void edit(Context ctx,String id,String front,String back)throws JSONException{
-        front=front.trim();back=back.trim();
+    static void edit(Context ctx,String id,String front,String back,String subject)throws JSONException{
+        front=front.trim();back=back.trim();subject=normalizeSubject(subject);
         JSONArray all=read(ctx);if(!valid(front,back)||duplicate(all,front,back,id))throw new JSONException("Invalid card");
-        if(id==null){all.put(card(front,back,""));save(ctx,all);return;}
+        if(id==null){all.put(card(front,back,"").put("subject",subject));save(ctx,all);return;}
         for(int i=0;i<all.length();i++){JSONObject c=all.getJSONObject(i);if(!id.equals(c.optString("id")))continue;
-            if(!front.equals(c.optString("front"))||!back.equals(c.optString("back"))){c.put("box",0);c.put("due",0L);}
-            c.put("front",front);c.put("back",back);save(ctx,all);return;
+            if(!front.equals(c.optString("front"))||!back.equals(c.optString("back"))){c.put("box",0);c.put("due",0L);c.put("reviews",0);c.put("correct",0);}
+            c.put("front",front);c.put("back",back);c.put("subject",subject);save(ctx,all);return;
         }throw new JSONException("Card not found");
     }
     static void delete(Context ctx,String id)throws JSONException{
@@ -59,6 +62,21 @@ final class StudyDeck {
         save(ctx,out);
     }
     private static String field(String s){return s.replace('\t',' ').replace('\r',' ').replace('\n',' ');}
+    static java.util.List<String> subjects(Context ctx)throws JSONException{
+        java.util.TreeSet<String> names=new java.util.TreeSet<>();JSONArray all=read(ctx);
+        for(int i=0;i<all.length();i++)names.add(subject(all.getJSONObject(i)));
+        return new java.util.ArrayList<>(names);
+    }
+    static JSONArray filtered(Context ctx,String subject)throws JSONException{
+        JSONArray all=read(ctx),out=new JSONArray();
+        for(int i=0;i<all.length();i++){JSONObject c=all.getJSONObject(i);if(subject==null||subject.equals(subject(c)))out.put(c);}
+        return out;
+    }
+    static StudyStats stats(Context ctx,String subject,long now)throws JSONException{
+        JSONArray cards=filtered(ctx,subject);StudyStats result=new StudyStats();
+        for(int i=0;i<cards.length();i++){JSONObject c=cards.getJSONObject(i);result.add(c.optLong("due",0),c.optInt("box",0),c.optInt("reviews",0),c.optInt("correct",0),now);}
+        return result;
+    }
     static String exportTsv(Context ctx)throws JSONException{
         JSONArray all=read(ctx);StringBuilder out=new StringBuilder();
         for(int i=0;i<all.length();i++){JSONObject c=all.getJSONObject(i);

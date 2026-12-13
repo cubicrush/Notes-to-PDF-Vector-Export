@@ -4,7 +4,7 @@ use lopdf::{Document, Object, dictionary};
 const LIMIT:u64=384*1024*1024;
 fn err(e:impl std::fmt::Display)->String{e.to_string()}
 fn atomic_write(path:&Path,bytes:&[u8])->Result<(),String>{
-    let temp=path.with_extension("part");
+    let mut temp_name=path.as_os_str().to_os_string();temp_name.push(".tmp");let temp=std::path::PathBuf::from(temp_name);
     let mut file=fs::File::create(&temp).map_err(err)?;
     file.write_all(bytes).map_err(err)?;file.sync_all().map_err(err)?;drop(file);
     fs::rename(&temp,path).map_err(err)
