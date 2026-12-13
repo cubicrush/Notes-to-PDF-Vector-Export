@@ -44,3 +44,25 @@ export function structuralLatex(value){
   return group;
  });
 }
+
+// Separate editable candidate: preserve raw OCR and only unwrap clearly
+// algebraic text boxes in equations. Do not repair recognition errors.
+export function editableMathCandidate(raw){
+ const value=String(raw).trim();
+ if(!checkLatexCandidate(value).valid||value.length>600||!/=/.test(value))return {content:value,changed:false};
+ const body=comparableLatex(value),re=/\\(?:text|mbox|textrm)\{([^{}\\]*)\}/g;
+ const matches=[...value.matchAll(re)];
+ if(!matches.length)return {content:value,changed:false};
+ for(const m of matches){
+  const inner=m[1].trim();
+  if(!inner||!/^[A-Za-z0-9\s=+\-*/().,]+$/.test(inner)||/[A-Za-z]{3,}/.test(inner)||/[A-Za-z0-9]\s+[A-Za-z0-9]/.test(inner)||!/[=+\-*/]/.test(inner))return {content:value,changed:false};
+  const after=value.slice(m.index+m[0].length).trimStart();
+  if(/^[_^]/.test(after)&&!/(?:^|[=+\-*/(])\s*[A-Za-z0-9]$/.test(inner))return {content:value,changed:false};
+ }
+ if(/\\(?:text|mbox|textrm)\b/.test(value.replace(re,''))||/\\(?:mathrm|operatorname|unit|SI)\b/.test(body))return {content:value,changed:false};
+ const content=value.replace(re,(_,inner,offset)=>{
+  const prefix=value.slice(0,offset),clean=inner.replace(/\s+/g,'');
+  return /\\[A-Za-z]+$/.test(prefix)&&/^[A-Za-z]/.test(clean)?' '+clean:clean;
+ });
+ return checkLatexCandidate(content).valid?{content,changed:content!==value}:{content:value,changed:false};
+}

@@ -1,4 +1,4 @@
-import {prepareFormulaImage,checkLatexCandidate} from './math-quality.js';
+import {prepareFormulaImage,checkLatexCandidate,editableMathCandidate} from './math-quality.js';
 import {generationIds,decodeFormula} from './math-direct.js';
 // Optional debug model build. No remote inference or remote model loading.
 export async function recognizeNeuralFormula(pixels,onProgress=()=>{}){
@@ -25,7 +25,8 @@ export async function recognizeNeuralFormula(pixels,onProgress=()=>{}){
   const {actual,ended}=await decodeFormula(ort,encoder,decoder,processed.pixel_values,tokenizer,generationIds(cfg,gen),onProgress);
   const content=String(actual||'').trim(),quality=checkLatexCandidate(content);
   if(!ended||!quality.valid)throw Error('No reliable model output: '+(ended?quality.reason:'Token limit reached'));
-  return {content:content+'\n',summary:'Local TexTeller3 ONNX q8 candidate. Editable raw LaTeX, never executed. Verify all symbols and structure; handwriting accuracy is not established.'};
+  const editable=editableMathCandidate(content);
+  return {content:editable.content+'\n',summary:'Local TexTeller3 ONNX q8 candidate. Verify all symbols and structure; handwriting accuracy is not established.'+(editable.changed?' Simple text-box formatting was converted to mathematical notation. Raw model output: '+content:' Raw LaTeX, never executed.')};
  }finally{
   for(const tensor of Object.values(processed||{}))tensor?.dispose?.();
   if(decoder)await decoder.release();if(encoder)await encoder.release();

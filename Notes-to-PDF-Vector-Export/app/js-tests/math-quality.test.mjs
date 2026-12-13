@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {prepareFormulaImage,comparableLatex,checkLatexCandidate,structuralLatex} from '../assets/math-quality.js';
+import {prepareFormulaImage,comparableLatex,checkLatexCandidate,structuralLatex,editableMathCandidate} from '../assets/math-quality.js';
 test('ink is cropped, scaled proportionately and padded in normalized mean',()=>{
  const pixels=new Uint8Array(100*100).fill(255);
  for(let y=45;y<55;y++)for(let x=30;x<70;x++)pixels[y*100+x]=0;
@@ -26,4 +26,12 @@ test('structural comparison preserves scripts, macro arguments and wrong symbols
  assert.notEqual(structuralLatex('x_{c}^{2}'),structuralLatex('xc^{2}'));
  assert.equal(structuralLatex('\\mathrm{c}^{2}'),'\\mathrm{c}^{2}');
  assert.notEqual(structuralLatex('x_{2}'),structuralLatex('x^{2}'));
+});
+
+test('simple equation typography is cleaned without changing mathematical characters',()=>{
+ assert.deepEqual(editableMathCandidate('\\[\\mbox{dC/dt = -kC}\\]'),{content:'\\[dC/dt=-kC\\]',changed:true});
+ assert.equal(editableMathCandidate('\\[\\Delta\\text{T = T}_{2}\\text{ - T}_{1}\\]').content,'\\[\\Delta T=T_{2}-T_{1}\\]');
+});
+test('prose, standalone units and ambiguous script groups are left unchanged',()=>{
+ for(const raw of ['x=\\text{heat transfer}','\\text{kg/mol}','x=\\text{AB+CD}_{2}','x=\\text{a b+c}','x=\\text{a+\\frac{b}{c}}','x=\\mathrm{kg}\\text{/s}'])assert.equal(editableMathCandidate(raw).changed,false);
 });

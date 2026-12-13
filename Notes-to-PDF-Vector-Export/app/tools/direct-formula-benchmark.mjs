@@ -4,7 +4,7 @@ import {readFileSync,writeFileSync} from 'node:fs';
 import {resolve,dirname} from 'node:path';
 import {AutoProcessor,AutoTokenizer,RawImage,env} from '@huggingface/transformers';
 import * as ort from 'onnxruntime-node';
-import {prepareFormulaImage,checkLatexCandidate,comparableLatex,structuralLatex} from '../assets/math-quality.js';
+import {prepareFormulaImage,checkLatexCandidate,comparableLatex,structuralLatex,editableMathCandidate} from '../assets/math-quality.js';
 import {generationIds,decodeFormula} from '../assets/math-direct.js';
 const [root,manifest,report,mode]=process.argv.slice(2);
 const modelId=mode==='nougat'?'onnx-community/nougat-latex-base-ONNX':'onnx-community/TexTeller3-ONNX';
@@ -26,8 +26,9 @@ try{
   const processed=await processor(image),pixels=processed.pixel_values;
   const {actual,ended}=await decodeFormula(ort,encoder,decoder,pixels,tokenizer,special);
   const valid=ended&&checkLatexCandidate(actual).valid;
-  results.push({image:item.image,expected:item.expected,actual,ended,exact:valid&&comparableLatex(actual)===comparableLatex(item.expected),structural:valid&&structuralLatex(actual)===structuralLatex(item.expected),ms:performance.now()-begin});
+  const editable=editableMathCandidate(actual);
+  results.push({image:item.image,expected:item.expected,actual,ended,exact:valid&&comparableLatex(actual)===comparableLatex(item.expected),structural:valid&&structuralLatex(actual)===structuralLatex(item.expected),editable:editable.content,formattingChanged:editable.changed,editableStructural:valid&&structuralLatex(editable.content)===structuralLatex(item.expected),ms:performance.now()-begin});
   for(const tensor of Object.values(processed))tensor?.dispose?.();
  }
 }finally{await encoder.release();await decoder.release();}
-writeFileSync(report,JSON.stringify({modelId,inputs,loadMs,peakRssKiB:process.resourceUsage().maxRSS,exact:results.filter(x=>x.exact).length,structural:results.filter(x=>x.structural).length,total:results.length,results},null,2));
+writeFileSync(report,JSON.stringify({modelId,inputs,loadMs,peakRssKiB:process.resourceUsage().maxRSS,exact:results.filter(x=>x.exact).length,structural:results.filter(x=>x.structural).length,editableStructural:results.filter(x=>x.editableStructural).length,total:results.length,results},null,2));

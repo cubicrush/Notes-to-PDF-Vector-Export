@@ -70,7 +70,7 @@ jobs:
           if [[ "${{ matrix.mode }}" == texteller-direct ]]; then
             node tools/direct-formula-benchmark.mjs src/debug/assets/ml/models math-fixtures/challenge.json math-report/formula-challenge.json texteller-direct || status=1
             cat math-report/formula-challenge.json || true
-            node -e 'const r=require("./math-report/formula-challenge.json");if(r.structural!==r.total)process.exit(1)' || status=1
+            node -e 'const r=require("./math-report/formula-challenge.json");if(r.editableStructural!==r.total)process.exit(1)' || status=1
           elif [[ "${{ matrix.mode }}" == extractive ]]; then
             QA_CHALLENGE=1 node tools/extractive-model-benchmark.mjs src/debug/assets/ml/models math-report/extractive-challenge.json || status=1
             cat math-report/extractive-challenge.json || true
