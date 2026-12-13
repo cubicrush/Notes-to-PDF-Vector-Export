@@ -37,6 +37,9 @@ function simplify(points,tol){
 export function digitizePlot(replay,calibration){
  const {xmin,xmax,ymin,ymax}=calibration;
  if(![xmin,xmax,ymin,ymax].every(Number.isFinite)||xmax===xmin||ymax===ymin)throw Error('Provide valid distinct axis limits.');
+ const {xlog=false,ylog=false,manual}=calibration;
+ if((xlog&&(xmin<=0||xmax<=0))||(ylog&&(ymin<=0||ymax<=0)))throw Error('Logarithmic limits must be positive.');
+ if(!(replay.width>0&&replay.height>0))throw Error('Invalid source page dimensions.');
  const all=strokes(replay),unit=Math.max(1,Math.min(replay.width,replay.height)*.006);
  const horizontal=[],vertical=[];
  for(const [i,p] of all.entries()){
@@ -49,21 +52,34 @@ export function digitizePlot(replay,calibration){
  for(const x of horizontal)for(const y of vertical)if(x.i!==y.i&&distance(x.a,y.a)<unit*4)
   candidates.push({x,y,area:distance(x.a,x.b)*distance(y.a,y.b)});
  candidates.sort((a,b)=>b.area-a.area);
- if(!candidates.length)throw Error('No matching lower-left horizontal/vertical axis pair found.');
- if(candidates.length>1&&candidates[1].area>candidates[0].area*.8)throw Error('Ambiguous axis pair. Use an isolated chart.');
- const {x,y}=candidates[0],ox=(x.a.x+y.a.x)/2,oy=(x.a.y+y.a.y)/2,dx=x.b.x-ox,dy=oy-y.b.y;
- if(!(dx>0&&dy>0))throw Error('Invalid axis geometry.');
+ let ox,oy,right,top,axisIds=new Set();
+ if(manual){
+  if(!Array.isArray(manual)||manual.length!==4||!manual.every(n=>Number.isFinite(n)&&n>=0&&n<=100))throw Error('Manual axes require four page percentages from 0 to 100.');
+  [ox,oy,right,top]=manual.map((n,i)=>n/100*(i%2===0?replay.width:replay.height));
+  if(!(right>ox&&oy>top))throw Error('Manual axes must extend right and up.');
+  for(const a of horizontal)if(Math.abs(a.a.y-oy)<=unit*3&&Math.abs(a.b.y-oy)<=unit*3&&a.a.x<=ox+unit*4&&a.b.x>=right-unit*4)axisIds.add(a.i);
+  for(const a of vertical)if(Math.abs(a.a.x-ox)<=unit*3&&Math.abs(a.b.x-ox)<=unit*3&&a.a.y>=oy-unit*4&&a.b.y<=top+unit*4)axisIds.add(a.i);
+ }else{
+  if(!candidates.length)throw Error('No matching lower-left horizontal/vertical axis pair found.');
+  if(candidates.length>1&&candidates[1].area>candidates[0].area*.8)throw Error('Ambiguous axis pair. Use an isolated chart or manual calibration.');
+  const {x,y}=candidates[0];ox=(x.a.x+y.a.x)/2;oy=(x.a.y+y.a.y)/2;right=x.b.x;top=y.b.y;axisIds=new Set([x.i,y.i]);
+ }
+ const dx=right-ox,dy=oy-top;
+ if(!(dx>unit*5&&dy>unit*5))throw Error('Invalid axis geometry.');
+ const value=(t,min,max,log)=>log?Math.exp(Math.log(min)+t*(Math.log(max)-Math.log(min))):min+t*(max-min);
  const curves=[];
  for(const [i,p] of all.entries()){
-  if(i===x.i||i===y.i||p.length<3)continue;
-  if(!p.every(q=>q.x>=ox-unit&&q.x<=x.b.x+unit&&q.y<=oy+unit&&q.y>=y.b.y-unit))continue;
+  if(axisIds.has(i)||p.length<2)continue;
+  if(!p.every(q=>q.x>=ox-unit&&q.x<=right+unit&&q.y<=oy+unit&&q.y>=top-unit))continue;
   const span=Math.max(...p.map(q=>q.x))-Math.min(...p.map(q=>q.x));
   if(span<dx*.08)continue; // skip small ticks and labels; not full recognition
-  curves.push(p.map(q=>({x:xmin+(q.x-ox)/dx*(xmax-xmin),y:ymin+(oy-q.y)/dy*(ymax-ymin)})));
+  const curve=p.map(q=>({x:value((q.x-ox)/dx,xmin,xmax,xlog),y:value((oy-q.y)/dy,ymin,ymax,ylog)}));
+  if(!curve.every(finite))throw Error('Axis conversion produced non-finite values.');
+  curves.push(curve);
  }
  if(!curves.length)throw Error('No candidate curve within the axes.');
  const csv=['stroke,x,y',...curves.flatMap((p,i)=>p.map(q=>[i+1,Number(q.x.toPrecision(10)),Number(q.y.toPrecision(10))].join(',')))].join('\n')+'\n';
- return {content:csv,summary:curves.length+' candidate curve stroke(s), '+curves.reduce((n,p)=>n+p.length,0)+' samples. Linear axis calibration; verify against the original plot.'};
+ return {content:csv,summary:curves.length+' candidate curve stroke(s), '+curves.reduce((n,p)=>n+p.length,0)+' samples. '+(xlog||ylog?'Logarithmic':'Linear')+' axis calibration; verify against the original plot.'};
 }
 export function skeletalMol(replay){
  const all=strokes(replay),unit=Math.max(1,Math.min(replay.width,replay.height)*.008);

@@ -63,6 +63,7 @@ public final class MainActivity extends Activity {
     private Button analysisButton;
     private volatile String recognizedText = "[]";
     private boolean bookmarks;
+    private String chapterSpec = "";
     private Button pageButton, bookmarkButton, previewButton, mergeButton, cancelButton, textButton, indexButton, searchButton;
     private long phaseStart;
     private String currentPhase = "";
@@ -98,7 +99,7 @@ public final class MainActivity extends Activity {
             note = state.getParcelable("selected_note");
             vectorUnlocked = state.getBoolean("unlocked");
             vectorMode = state.getBoolean("vector_mode");
-            pageSpec = state.getString("page_spec", ""); bookmarks = state.getBoolean("bookmarks");
+            pageSpec = state.getString("page_spec", ""); bookmarks = state.getBoolean("bookmarks"); chapterSpec = state.getString("chapter_spec", "");
             pageButton.setText(pageLabel()); bookmarkButton.setText(bookmarkLabel());
             if (converted) save.setText(vectorMode ? "Save vector PDF" : "Save image PDF");
             fileLabel.setText(state.getString("label", "Choose a note to begin."));
@@ -173,8 +174,8 @@ public final class MainActivity extends Activity {
         card.setPadding(dp(20), dp(20), dp(20), dp(20));
         card.setBackground(rounded(Color.WHITE, 22));
         add(column, card, 26);
-        add(card, text("Samsung Notes file", 18, INK, true), 0);
-        fileLabel = text("Choose a .sdocx file, or share a note from Samsung Notes.", 15, MUTED, false);
+        add(card, text(tr("Samsung Notes file","Samsung Notes fájl"), 18, INK, true), 0);
+        fileLabel = text(tr("Choose a .sdocx file, or share a note from Samsung Notes.","Válassz .sdocx fájlt, vagy ossz meg egy jegyzetet a Samsung Notes alkalmazásból."), 15, MUTED, false);
         add(card, fileLabel, 6);
         choose = button(tr("Choose note","Jegyzet kiválasztása"), true);
         choose.setOnClickListener(v -> pickNote());
@@ -185,19 +186,19 @@ public final class MainActivity extends Activity {
         vectorExport = button(tr("Watch ad for vector PDF","Reklám megtekintése a vektoros PDF-hez"), false);
         vectorExport.setOnClickListener(v -> requestVector());
         add(card, vectorExport, 10);
-        handwritingButton = button("Handwriting search: Off", false);
+        handwritingButton = button(tr("Handwriting search: Off","Kézíráskeresés: Ki"), false);
         handwritingButton.setOnClickListener(v -> new AlertDialog.Builder(this)
-                .setTitle("Searchable handwriting (experimental)")
-                .setItems(new String[]{"Off", "English", "Hungarian"}, (dialog, which) -> {
+                .setTitle(tr("Searchable handwriting (experimental)","Kereshető kézírás (kísérleti)"))
+                .setItems(new String[]{tr("Off","Ki"),tr("English","Angol"),tr("Hungarian","Magyar")}, (dialog, which) -> {
                     handwritingLanguage = new String[]{"", "en-US", "hu"}[which];
-                    handwritingButton.setText("Handwriting search: " + new String[]{"Off", "English", "Hungarian"}[which]);
+                    handwritingButton.setText(tr("Handwriting search: ","Kézíráskeresés: ") + new String[]{tr("Off","Ki"),tr("English","Angol"),tr("Hungarian","Magyar")}[which]);
                     status.setText(which == 0 ? "Handwriting search disabled." : "Applies to vector export. First use downloads a language model; recognition then works offline.");
                 }).show());
         add(card, handwritingButton, 8);
         pageButton = button(tr("Pages: All", "Oldalak: Mind"), false);
         pageButton.setOnClickListener(v -> choosePages()); add(card, pageButton, 8);
         bookmarkButton = button(tr("Page bookmarks: Off", "Oldalkönyvjelzők: Ki"), false);
-        bookmarkButton.setOnClickListener(v -> { bookmarks = !bookmarks; bookmarkButton.setText(bookmarkLabel()); }); add(card, bookmarkButton, 8);
+        bookmarkButton.setOnClickListener(v -> chooseBookmarks()); add(card, bookmarkButton, 8);
         save = button(tr("Save PDF","PDF mentése"), false);
         save.setOnClickListener(v -> pickDestination());
         add(card, save, 10);
@@ -213,7 +214,7 @@ public final class MainActivity extends Activity {
         progress.setIndeterminate(true);
         progress.setIndeterminateTintList(ColorStateList.valueOf(GREEN));
         add(card, progress, 8);
-        status = text("Loading PDF engine…", 15, MUTED, false);
+        status = text(tr("Loading PDF engine…","PDF-motor betöltése…"), 15, MUTED, false);
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         add(card, status, 12);
 
@@ -228,21 +229,21 @@ public final class MainActivity extends Activity {
             notifications.setOnClickListener(v -> requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 104)); add(column, notifications, 8);
         }
         add(column, text("Vector export preserves supported pen strokes and embedded image resolution. Some note elements may render differently.", 15, MUTED, false), 18);
-        add(column, text("Conversion happens on your device.", 15, MUTED, false), 8);
-        add(column, text("How to use", 21, INK, true), 22);
+        add(column, text(tr("Conversion happens on your device.","A konvertálás az eszközödön történik."), 15, MUTED, false), 8);
+        add(column, text(tr("How to use","Használat"), 21, INK, true), 22);
         add(column, text("1. Open your note in Samsung Notes.\n2. Tap Share and choose Samsung Notes file (.sdocx).\n3. Send it to Notes to PDF: Vector Export.\n4. Choose free image export or unlock vector export, then save your PDF.", 15, MUTED, false), 8);
         add(column, text("Free image export is unlimited and works offline. Complete a rewarded ad to unlock vector export for the selected note.", 15, MUTED, false), 12);
-        privacyButton = button("Ad privacy choices", false);
+        privacyButton = button(tr("Ad privacy choices","Hirdetési adatvédelmi beállítások"), false);
         privacyButton.setOnClickListener(v -> ads.privacy()); add(column, privacyButton, 8);
-        ageButton = button("Age group & ad settings", false);
+        ageButton = button(tr("Age group & ad settings","Korcsoport és hirdetési beállítások"), false);
         ageButton.setOnClickListener(v -> showAgeGroup()); add(column, ageButton, 8);
-        Button support = button("Contact support", false);
+        Button support = button(tr("Contact support","Kapcsolat az ügyfélszolgálattal"), false);
         support.setOnClickListener(v -> showSupport());
         add(column, support, 8);
-        Button notices = button("Privacy & open-source notices", false);
+        Button notices = button(tr("Privacy & open-source notices","Adatvédelem és nyílt forráskód"), false);
         notices.setOnClickListener(v -> showPrivacy()); add(column, notices, 8);
         add(column, text("Independent app. Not affiliated with or endorsed by Samsung. Samsung Notes is a trademark of its owner.", 13, MUTED, false), 18);
-        if (BuildConfig.DEMO_ADS) add(column, text("Test version · Google demo ads", 13, MUTED, false), 8);
+        if (BuildConfig.DEMO_ADS) add(column, text(tr("Test version · Google demo ads","Tesztverzió · Google demóhirdetések"), 13, MUTED, false), 8);
         // Android 15+ lays target-35+ windows behind the bars. Older versions
         // fit this activity's content to the available window automatically.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
@@ -430,14 +431,14 @@ public final class MainActivity extends Activity {
             return;
         }
         bridge.discard();
-        recognizedText = "[]"; pageSpec = ""; pageButton.setText(tr("Pages: All", "Oldalak: Mind"));
+        recognizedText = "[]"; pageSpec = ""; chapterSpec = ""; bookmarkButton.setText(bookmarkLabel()); pageButton.setText(tr("Pages: All", "Oldalak: Mind"));
         note = uri;
         pdfName = name.replaceFirst("(?i)\\.sdocx$", "") + ".pdf";
         fileLabel.setText(name);
         vectorUnlocked = false;
         converted = false;
         generation++;
-        status.setText("Choose image or vector export.");
+        status.setText(tr("Choose image or vector export.","Válassz képes vagy vektoros exportálást."));
         updateButtons();
     }
 
@@ -470,8 +471,8 @@ public final class MainActivity extends Activity {
         cancelled = false; cancellable = true; merging = false; recognizedText = "[]"; currentPhase = ""; ConversionService.start(this);
         progress.setIndeterminate(true);
         pdfName = displayName(note).replaceFirst("(?i)\\.sdocx$", "") + (vector ? "-vector.pdf" : "-image.pdf");
-        status.setText("Converting note…"); updateButtons();
-        engine.evaluateJavascript("globalThis.exportNote(" + org.json.JSONObject.quote(vector ? handwritingLanguage : "") + "," + org.json.JSONObject.quote(pageSpec) + "," + (vector && bookmarks) + ")", null);
+        status.setText(tr("Converting note…","Jegyzet konvertálása…")); updateButtons();
+        engine.evaluateJavascript("globalThis.exportNote(" + org.json.JSONObject.quote(vector ? handwritingLanguage : "") + "," + org.json.JSONObject.quote(pageSpec) + "," + (vector && bookmarks) + "," + org.json.JSONObject.quote(chapterSpec) + ")", null);
     }
 
     private void conversionFinished() {
@@ -479,7 +480,7 @@ public final class MainActivity extends Activity {
         if (vectorMode) { converted = true; busy = false; cancellable = false; ConversionService.stop(this); save.setText(merging ? tr("Save merged PDF", "Egyesített PDF mentése") : tr("Save vector PDF", "Vektoros PDF mentése")); merging = false; mergeInputs = Collections.emptyList(); updateButtons(); status.setText(renderedStatus); return; }
         File source = stagedPdf;
         int job = generation;
-        status.setText("Preparing image PDF…");
+        status.setText(tr("Preparing image PDF…","Képes PDF előkészítése…"));
         if (engine != null) { root.removeView(engine); engine.destroy(); engine = null; ready = false; }
         io.execute(() -> {
             File target = null;
@@ -508,23 +509,55 @@ public final class MainActivity extends Activity {
 
     private String tr(String en, String hu) { return java.util.Locale.getDefault().getLanguage().equals("hu") ? hu : en; }
     private String pageLabel() { return tr("Pages: ", "Oldalak: ") + (pageSpec.isEmpty() ? tr("All","Mind") : pageSpec); }
-    private String bookmarkLabel() { return tr("Page bookmarks: ", "Oldalkönyvjelzők: ") + (bookmarks ? tr("On","Be") : tr("Off","Ki")); }
+    private String bookmarkLabel() { return tr("PDF bookmarks: ", "PDF-könyvjelzők: ") + (!bookmarks ? tr("Off","Ki") : chapterSpec.isEmpty() ? tr("Page numbers","Oldalszámok") : tr("Chapter titles","Fejezetcímek")); }
+    private void chooseBookmarks(){
+        new AlertDialog.Builder(this).setTitle(tr("PDF table of contents","PDF tartalomjegyzék"))
+            .setItems(new String[]{tr("Off","Ki"),tr("Page bookmarks","Oldalkönyvjelzők"),tr("Custom chapter names","Egyéni fejezetcímek")},(d,w)->{
+                if(w<2){bookmarks=w==1;chapterSpec="";bookmarkButton.setText(bookmarkLabel());return;}
+                android.widget.EditText field=new android.widget.EditText(this);
+                field.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE);field.setMinLines(4);
+                field.setText(chapterSpec);field.setHint("1: "+tr("Introduction","Bevezetés")+"\n5: "+tr("Results","Eredmények"));
+                AlertDialog editor=new AlertDialog.Builder(this).setTitle(tr("Chapter titles","Fejezetcímek"))
+                    .setMessage(tr("One line per chapter: original output page: title. Pages omitted during export are skipped. Unnamed pages retain page bookmarks. Vector export only.","Fejezetenként egy sor: eredeti kimeneti oldalszám: cím. A kihagyott oldalak kimaradnak; a többi név nélküli oldal oldalszámot kap. Csak vektoros exportnál."))
+                    .setView(field).setPositiveButton("OK",null).setNegativeButton(android.R.string.cancel,null).create();
+                editor.setOnShowListener(v->editor.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(b->{
+                    String spec=field.getText().toString().trim();
+                    if(spec.length()>12000){field.setError(tr("List too long","Túl hosszú lista"));return;}
+                    java.util.HashSet<Integer> pages=new java.util.HashSet<>();
+                    for(String line:spec.split("\\r?\\n")){
+                        if(line.trim().isEmpty())continue;
+                        java.util.regex.Matcher match=java.util.regex.Pattern.compile("^\\s*(\\d+)\\s*:\\s*(\\S.*?)\\s*$").matcher(line);
+                        try{if(!match.matches()||Integer.parseInt(match.group(1))<1||!pages.add(Integer.parseInt(match.group(1)))||match.group(2).length()>160)throw new IllegalArgumentException();}
+                        catch(RuntimeException ex){field.setError(tr("Invalid or duplicate chapter entry","Hibás vagy ismétlődő fejezetbejegyzés"));return;}
+                    }
+                    bookmarks=true;chapterSpec=spec;bookmarkButton.setText(bookmarkLabel());editor.dismiss();
+                }));editor.show();
+            }).show();
+    }
 
     private void chooseAnalysis(){
         if(!ready||busy||note==null||!vectorUnlocked)return;
         new AlertDialog.Builder(this).setTitle(tr("Experimental drawing tools","Kísérleti rajzfeldolgozás"))
-            .setItems(new String[]{tr("Linear chart → CSV","Lineáris diagram → CSV"),tr("Unlabeled single-bond carbon skeleton → MOL","Jelöletlen, egyszeres kötésű szénváz → MOL")},(d,w)->analysisParameters(w==0?"csv":"mol")).show();
+            .setItems(new String[]{tr("Calibrated chart → CSV","Kalibrált diagram → CSV"),tr("Unlabeled single-bond carbon skeleton → MOL","Jelöletlen, egyszeres kötésű szénváz → MOL")},(d,w)->analysisParameters(w==0?"csv":"mol")).show();
     }
     private void analysisParameters(String kind){
         LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);form.setPadding(dp(20),dp(8),dp(20),dp(8));
         android.widget.EditText page=new android.widget.EditText(this);page.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);page.setText("1");
         add(form,text(tr("Source note page number","Forrásjegyzet oldalszáma"),14,INK,false),0);add(form,page,0);
         android.widget.EditText limits=new android.widget.EditText(this);limits.setSingleLine(true);limits.setText("0,10,0,10");
-        if(kind.equals("csv")){add(form,text(tr("Axis limits: xmin, xmax, ymin, ymax (decimal point)","Tengelyhatárok: xmin, xmax, ymin, ymax (tizedespont)"),14,INK,false),4);add(form,limits,0);}
-        String warning=kind.equals("csv")?tr("Use an isolated chart with straight axes meeting at the lower-left and a linear scale. Candidate strokes are not guaranteed to be data curves.","Különálló, lineáris tengelyű diagramot használj, bal alsó origóval. A felismert vonalak nem feltétlenül adatgörbék."):
+        android.widget.CheckBox xlog=new android.widget.CheckBox(this),ylog=new android.widget.CheckBox(this);
+        xlog.setText(tr("Logarithmic X","Logaritmikus X"));ylog.setText(tr("Logarithmic Y","Logaritmikus Y"));
+        android.widget.EditText manual=new android.widget.EditText(this);manual.setSingleLine(true);manual.setHint("10, 90, 90, 10");
+        if(kind.equals("csv")){
+            add(form,text(tr("Axis limits: xmin, xmax, ymin, ymax (decimal point)","Tengelyhatárok: xmin, xmax, ymin, ymax (tizedespont)"),14,INK,false),4);add(form,limits,0);
+            add(form,xlog,0);add(form,ylog,0);
+            add(form,text(tr("Optional manual axes (% of source page): left X, bottom Y, right X, top Y. Y starts at the top. Blank = automatic.","Opcionális kézi tengelyek (a forrásoldal %-ában): bal X, alsó Y, jobb X, felső Y. Y felülről indul. Üres = automatikus."),13,MUTED,false),4);add(form,manual,0);
+        }
+        String warning=kind.equals("csv")?tr("Use an isolated chart. Automatic calibration requires straight axes meeting at the lower-left. Logarithmic limits must be positive. Verify candidate curves.","Különálló diagramot használj. Automatikus kalibrációhoz egyenes, bal alul találkozó tengelyek szükségesek. Logaritmikus határok pozitívak legyenek. Ellenőrizd a jelölt görbéket."):
             tr("Only an isolated unlabeled carbon skeleton with single bonds is supported. No atom labels, bond orders, charges or stereochemistry are recognized. You must verify the result.","Csak különálló, jelöletlen, egyszeres kötésű szénváz. Atomjelöléseket, kötésrendet, töltést és sztereokémiát nem ismer fel. Ellenőrizd az eredményt.");
         add(form,text(warning,13,MUTED,false),6);
-        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(tr("Analysis parameters","Felismerési paraméterek")).setView(form)
+        ScrollView fields=new ScrollView(this);fields.addView(form);
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(tr("Analysis parameters","Felismerési paraméterek")).setView(fields)
             .setNegativeButton(android.R.string.cancel,null).setPositiveButton("OK",null).create();
         dialog.setOnShowListener(v->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(b->{
             try{
@@ -533,6 +566,13 @@ public final class MainActivity extends Activity {
                 if(kind.equals("csv")){
                     String[] a=limits.getText().toString().split(",");if(a.length!=4)throw new IllegalArgumentException();
                     String[] keys={"xmin","xmax","ymin","ymax"};for(int i=0;i<4;i++){double n=Double.parseDouble(a[i].trim());if(!Double.isFinite(n))throw new IllegalArgumentException();cal.put(keys[i],n);}
+                    cal.put("xlog",xlog.isChecked());cal.put("ylog",ylog.isChecked());
+                    if(!manual.getText().toString().trim().isEmpty()){
+                        String[] coordinates=manual.getText().toString().split(",");if(coordinates.length!=4)throw new IllegalArgumentException();
+                        org.json.JSONArray array=new org.json.JSONArray();
+                        for(String coord:coordinates){double value=Double.parseDouble(coord.trim());if(!Double.isFinite(value)||value<0||value>100)throw new IllegalArgumentException();array.put(value);}
+                        cal.put("manual",array);
+                    }
                 }
                 dialog.dismiss();busy=true;analysisContent="";status.setText(tr("Analyzing drawing…","Rajz elemzése…"));updateButtons();
                 engine.evaluateJavascript("globalThis.analyzeInk("+org.json.JSONObject.quote(kind)+","+p+","+cal+")",null);
@@ -597,14 +637,23 @@ public final class MainActivity extends Activity {
     private boolean isConversionCancelled(){return cancelled || ConversionService.cancelRequested;}
     private void showProgress(String phase,int done,int total) {
         if(isDestroyed()||!busy||isConversionCancelled())return;
-        ConversionService.update(phase,done,total);
+        String localized=phase;
+        switch(phase){
+            case "Inspecting pages": localized=tr(phase,"Oldalak vizsgálata");break;
+            case "Recognizing handwriting": localized=tr(phase,"Kézírás felismerése");break;
+            case "Rendering PDF": localized=tr(phase,"PDF renderelése");break;
+            case "Composing PDF": localized=tr(phase,"PDF összeállítása");break;
+            case "Merging PDFs": localized=tr(phase,"PDF-ek egyesítése");break;
+            case "Preparing image PDF": localized=tr(phase,"Képes PDF előkészítése");break;
+        }
+        ConversionService.update(localized,done,total);
         long now=android.os.SystemClock.elapsedRealtime();
         if(!phase.equals(currentPhase)){currentPhase=phase;phaseStart=now;}
-        if(total<=0){progress.setIndeterminate(true);status.setText(phase+"…");return;}
+        if(total<=0){progress.setIndeterminate(true);status.setText(localized+"…");return;}
         progress.setIndeterminate(false);progress.setMax(total);progress.setProgress(Math.min(total,done));
         String eta="";
         if(done>0&&done<total){long seconds=Math.max(1,(now-phaseStart)*(total-done)/done/1000);eta=tr(" · estimated phase remaining: "," · becsült hátralévő idő ebben a lépésben: ")+seconds+" s";}
-        status.setText(phase+": "+done+"/"+total+eta);
+        status.setText(localized+": "+done+"/"+total+eta);
     }
     private void cancelFinished() {
         ConversionService.stop(this); bridge.discard(); recognizedText="[]"; merging=false; mergeInputs=Collections.emptyList(); busy=false; cancellable=false; converted=false;
@@ -617,12 +666,12 @@ public final class MainActivity extends Activity {
         layout.addView(image,new LinearLayout.LayoutParams(-1,dp(360)));
         TextView count=text("",14,INK,false);add(layout,count,4);
         LinearLayout nav=new LinearLayout(this);
-        Button prev=button("‹",false),next=button("›",false);
-        nav.addView(prev,new LinearLayout.LayoutParams(0,-2,1));nav.addView(next,new LinearLayout.LayoutParams(0,-2,1));add(layout,nav,4);
+        Button prev=button("‹",false),next=button("›",false),jump=button(tr("Go to","Ugrás"),false);
+        nav.addView(prev,new LinearLayout.LayoutParams(0,-2,1));nav.addView(jump,new LinearLayout.LayoutParams(0,-2,2));nav.addView(next,new LinearLayout.LayoutParams(0,-2,1));add(layout,nav,4);
         AlertDialog dialog=new AlertDialog.Builder(this).setTitle(tr("PDF preview","PDF előnézet")).setView(layout).setPositiveButton(android.R.string.ok,null).create();
-        final int[] index={0}, token={0};final android.graphics.Bitmap[] shown={null};
+        final int[] index={0}, token={0}, totalPages={0};final android.graphics.Bitmap[] shown={null};
         Runnable draw=()->{
-            final int requested=index[0],job=++token[0];prev.setEnabled(false);next.setEnabled(false);count.setText(tr("Loading…","Betöltés…"));
+            final int requested=index[0],job=++token[0];prev.setEnabled(false);next.setEnabled(false);jump.setEnabled(false);count.setText(tr("Loading…","Betöltés…"));
             io.execute(()->{
                 try(android.os.ParcelFileDescriptor fd=android.os.ParcelFileDescriptor.open(pdf,android.os.ParcelFileDescriptor.MODE_READ_ONLY);
                     android.graphics.pdf.PdfRenderer renderer=new android.graphics.pdf.PdfRenderer(fd);
@@ -633,12 +682,20 @@ public final class MainActivity extends Activity {
                     runOnUiThread(()->{
                         if(!dialog.isShowing()||job!=token[0]||isDestroyed()){bitmap.recycle();return;}
                         image.setImageBitmap(bitmap);if(shown[0]!=null)shown[0].recycle();shown[0]=bitmap;
-                        count.setText((requested+1)+" / "+pages);prev.setEnabled(requested>0);next.setEnabled(requested+1<pages);
+                        totalPages[0]=pages;jump.setEnabled(true);count.setText((requested+1)+" / "+pages);prev.setEnabled(requested>0);next.setEnabled(requested+1<pages);
                     });
                 }catch(IOException|RuntimeException|OutOfMemoryError ex){runOnUiThread(()->{if(dialog.isShowing())count.setText(tr("Preview unavailable.","Az előnézet nem érhető el."));});}
             });
         };
         prev.setOnClickListener(v->{index[0]--;draw.run();});next.setOnClickListener(v->{index[0]++;draw.run();});
+        jump.setOnClickListener(v->{
+            android.widget.EditText field=new android.widget.EditText(this);field.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);field.setText(String.valueOf(index[0]+1));
+            AlertDialog go=new AlertDialog.Builder(this).setTitle(tr("Go to page","Ugrás oldalra")+" (1–"+totalPages[0]+")").setView(field).setPositiveButton("OK",null).setNegativeButton(android.R.string.cancel,null).create();
+            go.setOnShowListener(w->go.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(b->{
+                try{int n=Integer.parseInt(field.getText().toString().trim());if(n<1||n>totalPages[0])throw new IllegalArgumentException();index[0]=n-1;go.dismiss();draw.run();}
+                catch(RuntimeException ex){field.setError(tr("Invalid page","Hibás oldalszám"));}
+            }));go.show();
+        });
         dialog.setOnDismissListener(v->{token[0]++;image.setImageDrawable(null);if(shown[0]!=null)shown[0].recycle();});
         dialog.show();draw.run();
     }
@@ -723,7 +780,7 @@ public final class MainActivity extends Activity {
     }
 
     private void showSupport() {
-        new AlertDialog.Builder(this).setTitle("Contact support")
+        new AlertDialog.Builder(this).setTitle(tr("Contact support","Kapcsolat az ügyfélszolgálattal"))
                 .setMessage(SUPPORT_EMAIL + "\n\n" + SUPPORT_RETENTION)
                 .setNegativeButton("Close", null)
                 .setPositiveButton("Write email", (dialog, which) -> {
@@ -763,7 +820,7 @@ public final class MainActivity extends Activity {
     private void showDataSummary() {
         new AlertDialog.Builder(this).setTitle("Privacy summary")
                 .setMessage("Publisher: Balog Gergely Sándor. Privacy contact: " + SUPPORT_EMAIL + ". " + SUPPORT_RETENTION
-                        + "\n\nNotes are processed on your device. The app reads the files you select or share and writes PDFs to the location you choose. Temporary PDFs are stored in the app cache. You can clear that cache in Android settings. Saved PDFs remain at the location you chose."
+                        + "\n\nNotes are processed on your device. The app reads the files you select or share and writes PDFs to the location you choose. Temporary PDFs are stored in the app cache. You can clear that cache in Android settings. Saved PDFs remain at the location you chose. If you explicitly add recognized text to the local search index, it stays on your device until you clear that index or app data. You can clear it from the search dialog."
                         + "\n\nGoogle AdMob is the only integrated advertising service. It may process device and ad interaction data. The app is intended for high-school and university students. Your age group is stored locally. Under-18 users receive restricted advertising; under-13 users and users who skip the age choice receive no rewarded ads. Change your selection in Age group & ad settings. Use Ad privacy choices when available to change your preferences. Free image export works offline."
                         + "\n\nThis is an independent app and is not affiliated with Samsung.")
                 .setPositiveButton("OK", null).show();
@@ -836,7 +893,7 @@ public final class MainActivity extends Activity {
         state.putBoolean("unlocked", vectorUnlocked);
         state.putBoolean("vector_mode", vectorMode);
         state.putString("label", fileLabel.getText().toString());
-        state.putString("page_spec", pageSpec); state.putBoolean("bookmarks", bookmarks);
+        state.putString("page_spec", pageSpec); state.putBoolean("bookmarks", bookmarks); state.putString("chapter_spec", chapterSpec);
         File pdf = stagedPdf;
         if (converted && pdf != null) {
             state.putString("pdf", pdf.getName());
@@ -898,8 +955,8 @@ public final class MainActivity extends Activity {
                     Uri uri = pendingNote;
                     pendingNote = null;
                     openNote(uri);
-                } else if (!converted && (recovered || status.getText().toString().equals("Loading PDF engine…"))) {
-                    status.setText("Choose a note to begin.");
+                } else if (!converted && (recovered || status.getText().toString().equals(tr("Loading PDF engine…","PDF-motor betöltése…")))) {
+                    status.setText(tr("Choose a note to begin.","Válassz jegyzetet a kezdéshez."));
                 }
             });
         }
@@ -913,7 +970,7 @@ public final class MainActivity extends Activity {
         @JavascriptInterface public void workProgress(String phase, int done, int total) { runOnUiThread(() -> showProgress(phase,done,total)); }
         @JavascriptInterface public void setRecognizedText(String value) { if (!isConversionCancelled() && value != null && value.length() <= 2000000) recognizedText = value; }
         @JavascriptInterface public boolean prepareInk(String language) {
-            runOnUiThread(() -> { if (!isDestroyed()) status.setText("Preparing handwriting model…"); });
+            runOnUiThread(() -> { if (!isDestroyed()) status.setText(tr("Preparing handwriting model…","Kézírásmodell előkészítése…")); });
             return handwriting.prepare(language);
         }
         @JavascriptInterface public String recognizeInk(String data, float width, float height) {
@@ -956,7 +1013,7 @@ public final class MainActivity extends Activity {
             runOnUiThread(() -> {
                 if (isDestroyed()) return;
                 if (isConversionCancelled()) { cancelFinished(); return; }
-                renderedStatus = pages + " pages ready to save.";
+                renderedStatus = pages + tr(" pages ready to save."," oldal mentésre kész.");
                 if (!handwritingReport.isEmpty()) renderedStatus += "\n" + handwritingReport;
                 if (!affected.isEmpty()) {
                     renderedStatus += "\nSome elements may differ or be missing on these pages: " + affected + ".";

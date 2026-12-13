@@ -30,3 +30,19 @@ test('merge keeps selected document order',async()=>{
   assert.deepEqual(doc.getPages().map(p=>p.getWidth()),[100,200]);
  }finally{globalThis.fetch=original;}
 });
+
+test('manual chapter labels follow retained original pages after filtering',async()=>{
+ const src=await PDFDocument.create();for(let i=0;i<5;i++)src.addPage();
+ const r=await finishPdf(await src.save(),'2,4',true,'1: Intro\n2: Áttekintés\n4: Kinetika');
+ const doc=await PDFDocument.load(r.bytes);
+ const outline=doc.catalog.lookup(PDFName.of('Outlines'));
+ const first=outline.lookup(PDFName.of('First')),next=first.lookup(PDFName.of('Next'));
+ assert.equal(first.lookup(PDFName.of('Title')).decodeText(),'Áttekintés');
+ assert.equal(next.lookup(PDFName.of('Title')).decodeText(),'Kinetika');
+ assert.equal(next.lookup(PDFName.of('Dest')).get(0).toString(),doc.getPage(1).ref.toString());
+});
+test('invalid manual chapter references fail instead of silently pointing elsewhere',async()=>{
+ const src=await PDFDocument.create();src.addPage();const bytes=await src.save();
+ await assert.rejects(finishPdf(bytes,'',true,'2: Missing'),/Invalid/);
+ await assert.rejects(finishPdf(bytes,'',true,'1: A\n1: B'),/duplicate/);
+});

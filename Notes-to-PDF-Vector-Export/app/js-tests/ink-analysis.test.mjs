@@ -16,3 +16,13 @@ test('single-bond carbon ring closes into a cycle',()=>{
  const r=skeletalMol(replay([[[100,100],[150,70],[200,100],[200,160],[150,190],[100,160],[100,100]]]));
  assert.match(r.summary,/6 candidate carbon atoms, 6 single bonds/);
 });
+
+test('logarithmic axes map midpoint to geometric rather than arithmetic mean',()=>{
+ const r=digitizePlot(replay([[[50,450],[450,450]],[[50,450],[50,50]],[[50,450],[250,250],[450,50]]]),{xmin:1,xmax:100,ymin:1,ymax:10000,xlog:true,ylog:true});
+ assert.match(r.content,/1,10,100/);
+ assert.throws(()=>digitizePlot(replay([]),{xmin:0,xmax:100,ymin:1,ymax:10,xlog:true}),/positive/);
+});
+test('manual page-percentage calibration works without drawn axes',()=>{
+ const r=digitizePlot(replay([[[60,400],[300,240],[540,80]]]),{xmin:0,xmax:10,ymin:0,ymax:20,manual:[10,50,90,10]});
+ assert.match(r.content,/1,5,10/);
+});

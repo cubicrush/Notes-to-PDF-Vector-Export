@@ -24,9 +24,25 @@ export function addBookmarks(doc,titles){
  root.set(N('First'),refs[0]);root.set(N('Last'),refs.at(-1));
  doc.catalog.set(N('Outlines'),rootRef);
 }
-export async function finishPdf(bytes,spec,bookmarks){
+// Manual chapter labels reference the full, pre-selection output page numbers.
+export function parseChapterTitles(spec,count){
+ const titles=new Map();
+ if(!spec?.trim())return titles;
+ if(spec.length>12000)throw Error('Chapter list is too long.');
+ for(const line of spec.split(/\r?\n/)){
+  if(!line.trim())continue;
+  const m=line.match(/^\s*(\d+)\s*:\s*(\S.*?)\s*$/);
+  if(!m)throw Error('Use one chapter per line: page: title.');
+  const page=Number(m[1]),title=m[2].replace(/[\u0000-\u001f\u007f]/g,' ').trim();
+  if(!Number.isSafeInteger(page)||page<1||page>count||titles.has(page)||!title||title.length>160)throw Error('Invalid or duplicate chapter page/title.');
+  titles.set(page,title);
+ }
+ return titles;
+}
+export async function finishPdf(bytes,spec,bookmarks,chapters=''){
  const original=await PDFDocument.load(bytes);
  const indexes=selectPages(spec,original.getPageCount());
+ const titles=bookmarks?parseChapterTitles(chapters,original.getPageCount()):new Map();
  if(!spec?.trim()&&!bookmarks)return {bytes,indexes};
  let doc=original;
  if(indexes.length!==original.getPageCount()){
@@ -34,7 +50,7 @@ export async function finishPdf(bytes,spec,bookmarks){
   const pages=await doc.copyPages(original,indexes);
   for(const p of pages)doc.addPage(p);
  }
- if(bookmarks)addBookmarks(doc,indexes.map(i=>'Page '+(i+1)));
+ if(bookmarks)addBookmarks(doc,indexes.map(i=>titles.get(i+1)||'Page '+(i+1)));
  return {bytes:await doc.save(),indexes};
 }
 export async function mergePdfs(inputs,bookmarks=true,onProgress=()=>{},cancelled=()=>false){

@@ -29,6 +29,7 @@ export async function convert(bytes, {fontBytes,onRendered,recognizeInk,onInkPro
                     const recognized=await recognizePage(replay,(...args)=>{if(cancelled())return '';return recognizeInk(...args);});
                     pageInfo[i].handwriting=recognized.lines;
                     inkCount+=recognized.lines.length;inkFailed+=recognized.failed;
+                    onInkProgress?.(i+1,pageInfo.length);
                 }catch{inkFailed++;}
             }
         }
@@ -82,7 +83,7 @@ export async function start(bridge) {
             if(!bridge.chunk(btoa(String.fromCharCode(...bytes.subarray(offset,offset+chunkSize)))))throw Error('Could not write temporary PDF.');
         }
     }
-    globalThis.exportNote = async (language='',spec='',bookmarks=false) => {
+    globalThis.exportNote = async (language='',spec='',bookmarks=false,chapters='') => {
         try {
             const response=await fetch('/note',{cache:'no-store'});
             if(!response.ok)throw Error('The selected file could not be read.');
@@ -93,11 +94,12 @@ export async function start(bridge) {
                 ...(enabled?{recognizeInk:(strokes,width,height)=>bridge.recognizeInk(JSON.stringify(strokes),width,height),
                 onInkProgress:(page,total)=>onProgress('Recognizing handwriting',page,total)}:{})
             });
-            const selected=await finishPdf(result.bytes,spec,bookmarks);
-            const inkReport=[result.report.nativeFallback,!language?'':!enabled?'Handwriting model unavailable; normal PDF created.':'Handwriting recognition may contain errors.'].filter(Boolean).join('\n');
+            const selected=await finishPdf(result.bytes,spec,bookmarks,chapters);
+            const inkReport=[result.report.nativeFallback,!language?'':!enabled?'Handwriting model unavailable; normal PDF created.':'Handwriting: '+result.inkCount+' text regions in PDF, '+result.inkFailed+' skipped or failed. Recognition may contain errors.'].filter(Boolean).join('\n');
             const selectedText=selected.indexes.map(i=>({page:i+1,text:result.textPages[i]||''})).filter(p=>p.text.trim());
             const encoded=JSON.stringify(selectedText);
             if(encoded.length<=2000000)bridge.setRecognizedText(encoded);
+            else onProgress('Recognized text exceeds export limit',0,0);
             write(selected.bytes);
             const affected=selected.indexes.filter(i=>result.affected.includes(i+1)).slice(0,15).map(i=>i+1).join(', ');
             bridge.finish(selected.indexes.length,affected,result.missingImages,inkReport);
