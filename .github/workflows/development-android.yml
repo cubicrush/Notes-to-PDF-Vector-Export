@@ -13,6 +13,31 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  native-android:
+    name: Android native Rust JNI libraries
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: Notes-to-PDF-Vector-Export/engine
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install Rust and pinned Android NDK
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.2.12479018"
+      - name: Cross-compile native libraries
+        run: ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018" bash android-jni/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-native-libs
+          path: Notes-to-PDF-Vector-Export/app/src/debug/jniLibs/
+          if-no-files-found: error
+          retention-days: 14
+
   native-reference:
     name: Native Rust reference and benchmark
     runs-on: ubuntu-24.04
@@ -26,6 +51,8 @@ jobs:
           persist-credentials: false
       - name: Install native Rust toolchain
         run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: Native bridge fixture test
+        run: cargo test --locked -p sdocx-cli --lib
       - name: Compile native command-line renderer
         run: cargo build --locked --release -p sdocx-cli
       - name: Render repository fixture and record resource use
@@ -66,7 +93,7 @@ jobs:
 
   android:
     name: Android debug APK and tests
-    needs: [rust, javascript]
+    needs: [rust, javascript, native-android]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     defaults:
@@ -102,9 +129,15 @@ jobs:
         with:
           name: rust-wasm-browser-engine
           path: Notes-to-PDF-Vector-Export/app/assets
+      - uses: actions/download-artifact@v4
+        with:
+          name: android-native-libs
+          path: Notes-to-PDF-Vector-Export/app/src/debug/jniLibs
       - name: JavaScript unit tests
         run: node --test app/js-tests/*.test.mjs
       - name: Build and test Android app
+        env:
+          NOTES_CI_MAVEN_MIRROR: '1'
         run: |
           set -o pipefail
           for attempt in 1 2 3; do
@@ -118,6 +151,106 @@ jobs:
             sleep $((attempt * 45))
           done
           exit 1
+      - name: Verify native libraries packaged in APK
+        run: |
+          unzip -Z1 app/build/outputs/apk/debug/app-debug.apk | grep '^lib/arm64-v8a/libnotes_native.so
+        run: '"$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose app/build/outputs/apk/debug/app-debug.apk'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: notes-to-pdf-debug-apk
+          path: Notes-to-PDF-Vector-Export/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-test-results
+          path: Notes-to-PDF-Vector-Export/app/build/test-results/testDebugUnitTest/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  rust:
+    name: Rust / WebAssembly build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: Notes-to-PDF-Vector-Export/engine
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install Rust and WASM target
+        run: |
+          rustup toolchain install stable --profile minimal --target wasm32-unknown-unknown
+          rustup default stable
+          rustc --version
+          cargo --version
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-pack@0.15.0
+      - name: Test fallback pressure geometry
+        run: cargo test --locked -p sdocx --lib --features pdf,serde interpolates_pressure_at_segment_endpoints
+      - name: Compile Rust WASM engine and browser bindings
+        run: wasm-pack build crates/sdocx-wasm --target web --out-dir ../../ci-wasm --out-name sdocx --no-typescript --no-pack --locked
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rust-wasm-browser-engine
+          path: |
+            Notes-to-PDF-Vector-Export/engine/ci-wasm/sdocx.js
+            Notes-to-PDF-Vector-Export/engine/ci-wasm/sdocx_bg.wasm
+          if-no-files-found: error
+          retention-days: 14
+
+          unzip -Z1 app/build/outputs/apk/debug/app-debug.apk | grep '^lib/x86_64/libnotes_native.so
+        run: '"$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose app/build/outputs/apk/debug/app-debug.apk'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: notes-to-pdf-debug-apk
+          path: Notes-to-PDF-Vector-Export/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-test-results
+          path: Notes-to-PDF-Vector-Export/app/build/test-results/testDebugUnitTest/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  rust:
+    name: Rust / WebAssembly build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: Notes-to-PDF-Vector-Export/engine
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install Rust and WASM target
+        run: |
+          rustup toolchain install stable --profile minimal --target wasm32-unknown-unknown
+          rustup default stable
+          rustc --version
+          cargo --version
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-pack@0.15.0
+      - name: Test fallback pressure geometry
+        run: cargo test --locked -p sdocx --lib --features pdf,serde interpolates_pressure_at_segment_endpoints
+      - name: Compile Rust WASM engine and browser bindings
+        run: wasm-pack build crates/sdocx-wasm --target web --out-dir ../../ci-wasm --out-name sdocx --no-typescript --no-pack --locked
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rust-wasm-browser-engine
+          path: |
+            Notes-to-PDF-Vector-Export/engine/ci-wasm/sdocx.js
+            Notes-to-PDF-Vector-Export/engine/ci-wasm/sdocx_bg.wasm
+          if-no-files-found: error
+          retention-days: 14
+
       - name: Verify debug APK signature
         run: '"$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose app/build/outputs/apk/debug/app-debug.apk'
       - uses: actions/upload-artifact@v4

@@ -60,7 +60,8 @@ public final class MainActivity extends Activity {
     private volatile java.util.List<Uri> mergeInputs = Collections.emptyList();
     private String pageSpec = "", textFormat = "txt";
     private String analysisContent = "", analysisFormat = "csv";
-    private Button analysisButton, editPdfButton, studyButton, pngButton, ocrButton, pptxButton;
+    private Button analysisButton, editPdfButton, studyButton, pngButton, ocrButton, pptxButton, nativeButton;
+    private boolean nativeMode=false;
     private int pngPage=1;
     private volatile String recognizedText = "[]";
     private boolean bookmarks;
@@ -187,6 +188,18 @@ public final class MainActivity extends Activity {
         vectorExport = button(tr("Watch ad for vector PDF","Reklám megtekintése a vektoros PDF-hez"), false);
         vectorExport.setOnClickListener(v -> requestVector());
         add(card, vectorExport, 10);
+        nativeButton=button(tr("Experimental native Rust: Off","Kísérleti natív Rust: Ki"),false);
+        nativeButton.setOnClickListener(v->{
+            if(!NativeRenderer.available())return;
+            if(nativeMode){nativeMode=false;nativeButton.setText(tr("Experimental native Rust: Off","Kísérleti natív Rust: Ki"));return;}
+            new AlertDialog.Builder(this).setTitle(tr("Experimental native rendering","Kísérleti natív renderelés"))
+                .setMessage(tr("Uses the direct Rust renderer without WebView composition repairs. Page geometry, fonts and complex objects may differ. Handwriting text layers and bookmarks use the existing engine instead. Original file unchanged.",
+                    "Közvetlen Rust-renderelés a WebView kompozíciós javításai nélkül. Az oldalméret, betűk és összetett objektumok eltérhetnek. Kézírásréteg és könyvjelzők esetén a meglévő motor működik. Az eredeti fájl változatlan."))
+                .setNegativeButton(android.R.string.cancel,null).setPositiveButton("OK",(d,w)->{
+                    nativeMode=true;nativeButton.setText(tr("Experimental native Rust: On","Kísérleti natív Rust: Be"));
+                }).show();
+        });add(card,nativeButton,8);
+        if(!NativeRenderer.available()){nativeButton.setVisibility(View.GONE);}
         handwritingButton = button(tr("Handwriting search: Off","Kézíráskeresés: Ki"), false);
         handwritingButton.setOnClickListener(v -> new AlertDialog.Builder(this)
                 .setTitle(tr("Searchable handwriting (experimental)","Kereshető kézírás (kísérleti)"))
@@ -364,6 +377,7 @@ public final class MainActivity extends Activity {
         boolean idle = ready && !busy && !adShowing && !destinationOpen && !ageDialogOpen;
         choose.setEnabled(idle);
         handwritingButton.setEnabled(idle);
+        nativeButton.setEnabled(idle && NativeRenderer.available());
         pageButton.setEnabled(idle && note != null);
         bookmarkButton.setEnabled(idle);
         mergeButton.setEnabled(idle);
@@ -495,7 +509,47 @@ public final class MainActivity extends Activity {
         progress.setIndeterminate(true);
         pdfName = displayName(note).replaceFirst("(?i)\\.sdocx$", "") + (vector ? "-vector.pdf" : "-image.pdf");
         status.setText(tr("Converting note…","Jegyzet konvertálása…")); updateButtons();
+        if(vector&&nativeMode&&NativeRenderer.available()&&handwritingLanguage.isEmpty()&&!bookmarks){
+            startNativeConversion(note,pageSpec,generation);return;
+        }
+        runExistingEngine(vector);
+    }
+    private void runExistingEngine(boolean vector){
         engine.evaluateJavascript("globalThis.exportNote(" + org.json.JSONObject.quote(vector ? handwritingLanguage : "") + "," + org.json.JSONObject.quote(pageSpec) + "," + (vector && bookmarks) + "," + org.json.JSONObject.quote(chapterSpec) + ")", null);
+    }
+    private void startNativeConversion(Uri source,String selection,int job){
+        status.setText(tr("Native Rust rendering…","Natív Rust-renderelés…"));
+        io.execute(()->{
+            File input=null,output=null;
+            try{
+                input=File.createTempFile("native-",".sdocx",getCacheDir());
+                output=File.createTempFile("note-",".pdf",getCacheDir());
+                try(InputStream in=getContentResolver().openInputStream(source);OutputStream out=new FileOutputStream(input)){
+                    if(in==null)throw new IOException("Source unavailable");
+                    byte[] buffer=new byte[65536];long total=0;int n;
+                    while((n=in.read(buffer))!=-1){
+                        if(isConversionCancelled()||Thread.currentThread().isInterrupted())throw new IOException("Cancelled");
+                        total+=n;if(total>256L*1024*1024)throw new IOException("Source too large");out.write(buffer,0,n);
+                    }
+                }
+                if(isConversionCancelled())throw new IOException("Cancelled");
+                int pages=NativeRenderer.convert(input,output,selection);
+                File result=output;output=null;
+                runOnUiThread(()->{
+                    if(isDestroyed()||job!=generation){result.delete();return;}
+                    if(isConversionCancelled()){result.delete();cancelFinished();return;}
+                    stagedPdf=result;renderedStatus=pages+tr(" pages ready. Experimental native output; compare against the standard export."," oldal kész. Kísérleti natív kimenet; hasonlítsd össze a normál exporttal.");
+                    conversionFinished();
+                });
+            }catch(IOException|RuntimeException|UnsatisfiedLinkError|OutOfMemoryError ex){
+                runOnUiThread(()->{
+                    if(isDestroyed()||job!=generation)return;
+                    if(isConversionCancelled()){cancelFinished();return;}
+                    status.setText(tr("Native renderer failed; using standard engine.","A natív motor sikertelen; normál motor használata."));
+                    runExistingEngine(true);
+                });
+            }finally{if(input!=null)input.delete();if(output!=null)output.delete();}
+        });
     }
 
     private void conversionFinished() {
