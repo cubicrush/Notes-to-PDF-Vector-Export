@@ -69,3 +69,5 @@ Twenty-ninth pass: optional zero row/column counts in borderless mode infer dime
 Thirtieth pass: added a synthetic four-page parser fixture in the host Rust regression test to exercise the real two-worker path, pause after two pages, resume and compare serial/parallel page geometry and content streams. Awaiting CI result; not a mobile benchmark.
 
 Thirty-first pass: experimental legacy schema-11 APKG export of local basic cards, actual original and masked PNG media for image occlusion, stable hashed note GUIDs, escaped HTML, SQLite integrity check, private staged archive and cleanup. All exported cards are new; no scheduler state, no APKG import, and actual Anki client import compatibility is not yet verified. Pure Java field escaping/checksum tests added.
+
+Thirty-second pass: isolated single-stroke square-bracketed matrices with clear projected row and column gutters, complete nonempty cells, recursive per-cell LaTeX recognition and bmatrix export. Ambiguous or missing cells are rejected; two synthetic geometry tests, no neural model or arbitrary matrix recognition.

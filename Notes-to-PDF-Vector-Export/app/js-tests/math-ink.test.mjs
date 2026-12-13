@@ -41,3 +41,15 @@ test('nested fractions are retained as separate spatial structures',async()=>{
  const answers=['a','b','c'];const o=await recognizeMath(r,[0,0,100,100],()=>answers.shift());
  assert.equal(o.content,'\\frac{a}{\\frac{b}{c}}\n');
 });
+
+test('isolated square-bracketed matrix reads cells in row-major order',async()=>{
+ const r=replay(stroke([22,20],[10,20],[10,140],[22,140]),stroke([140,20],[152,20],[152,140],[140,140]),
+  stroke([45,42],[54,59]),stroke([100,42],[109,59]),stroke([45,98],[54,115]),stroke([100,98],[109,115]));
+ const answers=['1','2','3','4'];const o=await recognizeMath(r,[0,0,100,100],()=>answers.shift());
+ assert.equal(o.content,'\\begin{bmatrix}1 & 2 \\\\ 3 & 4\\end{bmatrix}\n');assert.equal(answers.length,0);
+});
+test('matrix missing a cell refuses to silently invent an entry',async()=>{
+ const r=replay(stroke([22,20],[10,20],[10,140],[22,140]),stroke([140,140],[152,140],[152,20],[140,20]),
+  stroke([45,42],[54,59]),stroke([100,42],[109,59]),stroke([45,98],[54,115]));
+ await assert.rejects(recognizeMath(r,[0,0,100,100],()=> '1'),/Incomplete or ambiguous matrix/);
+});
