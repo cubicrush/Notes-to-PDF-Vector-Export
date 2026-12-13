@@ -15,7 +15,7 @@ concurrency:
 jobs:
   android:
     name: Android debug APK and tests
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     defaults:
       run:
@@ -31,9 +31,20 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - uses: android-actions/setup-android@v3
-      - name: Install Android SDK
-        run: sdkmanager "platforms;android-36" "build-tools;36.0.0" "platform-tools"
+      - name: Verify or install Android SDK packages
+        run: |
+          test -d "$ANDROID_HOME"
+          if [[ ! -f "$ANDROID_HOME/platforms/android-36/android.jar" || ! -x "$ANDROID_HOME/build-tools/36.0.0/apksigner" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0"
+          fi
+          test -f "$ANDROID_HOME/platforms/android-36/android.jar"
+          test -x "$ANDROID_HOME/build-tools/36.0.0/apksigner"
+      - name: Install PDF regression-test tools
+        run: |
+          if ! command -v pdftotext >/dev/null || ! command -v pdftoppm >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y poppler-utils
+          fi
       - uses: gradle/actions/setup-gradle@v4
       - name: JavaScript unit tests
         run: node --test app/js-tests/*.test.mjs
@@ -57,7 +68,7 @@ jobs:
 
   rust:
     name: Rust / WebAssembly build
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 40
     defaults:
       run:
@@ -72,11 +83,16 @@ jobs:
           rustup default stable
           rustc --version
           cargo --version
-      - name: Compile Rust WASM engine
-        run: cargo build --locked --release --target wasm32-unknown-unknown -p sdocx-wasm
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-pack@0.15.0
+      - name: Compile Rust WASM engine and browser bindings
+        run: wasm-pack build crates/sdocx-wasm --target web --out-dir ../../ci-wasm --out-name sdocx --no-typescript --no-pack --locked
       - uses: actions/upload-artifact@v4
         with:
-          name: rust-wasm-compiler-output
-          path: Notes-to-PDF-Vector-Export/engine/target/wasm32-unknown-unknown/release/sdocx_wasm.wasm
+          name: rust-wasm-browser-engine
+          path: |
+            Notes-to-PDF-Vector-Export/engine/ci-wasm/sdocx.js
+            Notes-to-PDF-Vector-Export/engine/ci-wasm/sdocx_bg.wasm
           if-no-files-found: error
           retention-days: 14

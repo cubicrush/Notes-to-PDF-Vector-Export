@@ -11,7 +11,9 @@ export function inkLines(replay) {
   let x0=Infinity,y0=Infinity,x1=-Infinity,y1=-Infinity;
   for(const p of pts){x0=Math.min(x0,p.x);x1=Math.max(x1,p.x);y0=Math.min(y0,p.y);y1=Math.max(y1,p.y);}
   if(x0<0||y0<0||x1>W||y1>H)continue;
-  all.push({x0,y0,x1,y1,cy:(y0+y1)/2,pts,order:all.length});
+  const ts=s.timestamps;
+  const times=item.milliseconds&&pts.length===s.points.length&&Array.isArray(ts)&&ts.length===pts.length&&ts.every((t,i)=>Number.isFinite(t)&&(!i||t>=ts[i-1]))?ts.map(t=>t-ts[0]):null;
+  all.push({x0,y0,x1,y1,cy:(y0+y1)/2,pts,times,order:all.length});
  }
  const heights=all.map(s=>s.y1-s.y0).filter(h=>h>W*.003&&h<W*.09).sort((a,b)=>a-b);
  if(!heights.length)return [];
@@ -36,7 +38,12 @@ export function inkLines(replay) {
    const box={x0:Math.min(...group.map(s=>s.x0)),y0:Math.min(...group.map(s=>s.y0)),x1:Math.max(...group.map(s=>s.x1)),y1:Math.max(...group.map(s=>s.y1))};
    // Don't feed isolated diagram fragments or enormous arrays to the recognizer.
    if(box.x1-box.x0>=typical*.7&&group.length<=1000&&group.reduce((n,s)=>n+s.pts.length,0)<=20000){
-    const strokes=group.sort((a,b)=>a.order-b.order).map(s=>s.pts.map(p=>[p.x-box.x0,p.y-box.y0]));
+    let cursor=0;
+    const strokes=group.sort((a,b)=>a.order-b.order).map(s=>{
+     const pts=s.pts.map((p,i)=>s.times?[p.x-box.x0,p.y-box.y0,Math.round(cursor+s.times[i])]:[p.x-box.x0,p.y-box.y0]);
+     cursor+=(s.times?s.times.at(-1):s.pts.length*16)+150;
+     return pts;
+    });
     out.push({...box,strokes});
    }
    group=[];right=-Infinity;

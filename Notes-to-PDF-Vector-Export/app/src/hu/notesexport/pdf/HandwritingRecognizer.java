@@ -57,7 +57,8 @@ final class HandwritingRecognizer implements AutoCloseable {
                     JSONArray p = points.getJSONArray(j);
                     float x = (float) p.getDouble(0), y = (float) p.getDouble(1);
                     if (Float.isNaN(x) || Float.isInfinite(x) || Float.isNaN(y) || Float.isInfinite(y)) return "";
-                    stroke.addPoint(Ink.Point.create(x, y));
+                    if (p.length() >= 3) stroke.addPoint(Ink.Point.create(x, y, p.getLong(2)));
+                    else stroke.addPoint(Ink.Point.create(x, y));
                 }
                 ink.addStroke(stroke.build());
             }

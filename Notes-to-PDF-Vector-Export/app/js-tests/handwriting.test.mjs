@@ -19,3 +19,9 @@ test('blank/invalid notes do not invoke recognizer',async()=>{
  const r=await recognizePage({width:0,height:0,strokes:[]},()=>{throw Error('unexpected');});
  assert.deepEqual(r,{lines:[],failed:0});
 });
+
+test('valid millisecond timestamps are preserved relative to the line',()=>{
+ const s=stroke(10,30);s.milliseconds=true;s.stroke.timestamps=[100,110,125];
+ const lines=inkLines({width:600,height:800,strokes:[s]});
+ assert.deepEqual(lines[0].strokes[0].map(p=>p[2]),[0,10,25]);
+});

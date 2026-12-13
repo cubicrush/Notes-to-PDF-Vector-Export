@@ -98,6 +98,26 @@ function stripSamsungAnnotationCache(doc,p,hasNativeObjects){
  for(const stream of streams(doc,p)){if(!(stream instanceof PDFRawStream))continue;const text=new TextDecoder().decode(decode(stream));let n=0;const clean=text.replace(re,()=>{n++;return '';});if(n){replace(stream,clean);removed+=n;}}
  return removed;
 }
+// PDF text rendering mode 3 is invisible but retains text for search/extraction.
+export function appendHandwritingText(p,lines,f,chars,scale,height){
+ let count=0;
+ const fontKey=p.node.newFontDictionary(f.name,f.ref);
+ for(const l of lines){
+  try{
+   const text=Array.from(l.text.replace(/[\u0000-\u001f\u007f]/g,' ')).map(ch=>chars.has(ch.codePointAt(0))?ch:' ').join('').trim();
+   if(!text)continue;
+   const size=Math.max(2,(l.y1-l.y0)*scale*.85),x=l.x0*scale,y=height-l.y1*scale+size*.15;
+   const width=(l.x1-l.x0)*scale,measured=f.widthOfTextAtSize(text,size);
+   if(![size,x,y,width,measured].every(Number.isFinite)||!(width>0&&measured>0&&x>=0&&y>=0&&y<=height))continue;
+   const encoded=f.encodeText(text);
+   p.pushOperators(pushGraphicsState(),beginText(),setTextRenderingMode(3),setFontAndSize(fontKey,size),
+      setTextMatrix(width/measured,0,0,1,x,y),showText(encoded),endText(),popGraphicsState());
+   count++;
+  }catch{/* Leave the original visual representation untouched. */}
+ }
+ return count;
+}
+
 export async function compose(note,rendered,info,pages,{alreadyScaled=false,fontBytes}={}){
  if(info.metadata.page_mode!==0)throw new Error('This version requires a note with separate pages.');
  const media=unzipSync(note,{filter:f=>f.name.startsWith('media/')&&!/\.spi$|mediaInfo\.dat$/.test(f.name)}),manifest=info.metadata.media_manifest?.entries||[];
@@ -162,20 +182,8 @@ export async function compose(note,rendered,info,pages,{alreadyScaled=false,font
    if(l.hyperlink)p.drawRectangle({x:l.x*scale,y:baseline-size/9-size/18,width:underlineWidth,height:size/18,color:rgb(0,84/255,1)});
   }else if(moved){const f=width/moved.width;p.drawPage(moved.embedded,{x:0,y:height-moved.height*f,width,height:moved.height*f});}
   if(pi.handwriting?.length&&fontBytes){
-   const f=await getInkFont(),fontKey=p.node.newFontDictionary(f.name,f.ref);
-   for(const l of pi.handwriting){
-    try{
-     const text=Array.from(l.text.replace(/[\u0000-\u001f\u007f]/g,' ')).map(ch=>inkChars.has(ch.codePointAt(0))?ch:' ').join('').trim();
-     if(!text)continue;
-     const size=Math.max(2,(l.y1-l.y0)*scale*.85),x=l.x0*scale,y=height-l.y1*scale+size*.15;
-     const width=(l.x1-l.x0)*scale, measured=f.widthOfTextAtSize(text,size);
-     if(!(width>0&&measured>0&&y>=0&&y<=height))continue;
-     const encoded=f.encodeText(text);
-     p.pushOperators(pushGraphicsState(),beginText(),setTextRenderingMode(3),setFontAndSize(fontKey,size),
-        setTextMatrix(width/measured,0,0,1,x,y),showText(encoded),endText(),popGraphicsState());
-     report.handwritingLines++;
-    }catch{/* Leave the original visual representation untouched. */}
-   }
+   const f=await getInkFont();
+   report.handwritingLines+=appendHandwritingText(p,pi.handwriting,f,inkChars,scale,height);
   }
   const underlay=p.node.Contents().asArray().slice();p.node.set(N('Contents'),doc.context.obj([...underlay,...overlay]));if(i%20===0)console.log('Oldal',i+1);
  }
