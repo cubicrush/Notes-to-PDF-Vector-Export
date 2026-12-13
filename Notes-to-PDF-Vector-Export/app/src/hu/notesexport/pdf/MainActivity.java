@@ -812,13 +812,14 @@ public final class MainActivity extends Activity {
     private void chooseStudy(){
         if(!ready||busy)return;
         final boolean hasText=!recognizedText.equals("[]");
-        String[] items=hasText?new String[]{tr("Review due cards","Esedékes kártyák ismétlése"),tr("Browse / edit local cards","Helyi kártyák böngészése / szerkesztése"),tr("Create cards from recognized text","Kártyák készítése felismert szövegből"),tr("Extractive overview (Markdown)","Kivonatos áttekintés (Markdown)"),tr("Export local deck (Anki TSV)","Helyi pakli exportálása (Anki TSV)"),tr("Clear local deck","Helyi pakli törlése"),tr("Study statistics","Tanulási statisztikák"),tr("Practice exam","Gyakorlóteszt"),tr("Import plain Anki TSV","Egyszerű Anki TSV importálása")}:
-            new String[]{tr("Review due cards","Esedékes kártyák ismétlése"),tr("Browse / edit local cards","Helyi kártyák böngészése / szerkesztése"),tr("Export local deck (Anki TSV)","Helyi pakli exportálása (Anki TSV)"),tr("Clear local deck","Helyi pakli törlése"),tr("Study statistics","Tanulási statisztikák"),tr("Practice exam","Gyakorlóteszt"),tr("Import plain Anki TSV","Egyszerű Anki TSV importálása")};
+        String[] items=hasText?new String[]{tr("Review due cards","Esedékes kártyák ismétlése"),tr("Browse / edit local cards","Helyi kártyák böngészése / szerkesztése"),tr("Create cards from recognized text","Kártyák készítése felismert szövegből"),tr("Extractive overview (Markdown)","Kivonatos áttekintés (Markdown)"),tr("Export local deck (Anki TSV)","Helyi pakli exportálása (Anki TSV)"),tr("Clear local deck","Helyi pakli törlése"),tr("Study statistics","Tanulási statisztikák"),tr("Practice exam","Gyakorlóteszt"),tr("Import plain Anki TSV","Egyszerű Anki TSV importálása"),tr("Create image occlusion card","Képkitakarásos kártya készítése")}:
+            new String[]{tr("Review due cards","Esedékes kártyák ismétlése"),tr("Browse / edit local cards","Helyi kártyák böngészése / szerkesztése"),tr("Export local deck (Anki TSV)","Helyi pakli exportálása (Anki TSV)"),tr("Clear local deck","Helyi pakli törlése"),tr("Study statistics","Tanulási statisztikák"),tr("Practice exam","Gyakorlóteszt"),tr("Import plain Anki TSV","Egyszerű Anki TSV importálása"),tr("Create image occlusion card","Képkitakarásos kártya készítése")};
         new AlertDialog.Builder(this).setTitle(tr("Local study tools","Helyi tanulási segédletek"))
             .setItems(items,(d,w)->{
                 if(w==0){chooseStudySubject(true);return;}
                 if(w==1){chooseStudySubject(false);return;}
                 if(w==(hasText?4:2)){exportCards();return;}
+                if(w==(hasText?9:7)){chooseOcclusion();return;}
                 if(w==(hasText?8:6)){destinationOpen=true;updateButtons();startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE),PICK_STUDY_TSV);return;}
                 if(w==(hasText?7:5)){chooseExam();return;}
                 if(w==(hasText?6:4)){showStudyStats();return;}
@@ -851,6 +852,87 @@ public final class MainActivity extends Activity {
                     }catch(Exception ex){status.setText(tr("Deck limit or invalid cards.","Paklikorlát vagy érvénytelen kártyák."));}
                 }).show();
         }catch(Exception ex){status.setText(tr("Invalid card candidates.","Érvénytelen kártyajelöltek."));}
+    }
+    private void chooseOcclusion(){
+        if(!converted||stagedPdf==null){status.setText(tr("Convert a PDF first.","Először konvertálj egy PDF-et."));return;}
+        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);form.setPadding(dp(16),dp(8),dp(16),dp(8));
+        android.widget.EditText page=new android.widget.EditText(this),bounds=new android.widget.EditText(this),question=new android.widget.EditText(this),subject=new android.widget.EditText(this);
+        page.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);page.setText("1");bounds.setSingleLine(true);bounds.setText("10,10,50,35");
+        question.setText(tr("What is hidden?","Mi van kitakarva?"));subject.setHint(tr("Subject (optional)","Tantárgy (opcionális)"));
+        add(form,text(tr("Exported PDF page","Exportált PDF oldalszáma"),14,INK,false),0);add(form,page,0);
+        add(form,text(tr("Mask left, top, right, bottom (% of page)","Kitakarás bal, felső, jobb, alsó határa (oldal %)"),14,INK,false),4);add(form,bounds,0);
+        add(form,question,4);add(form,subject,4);
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(tr("Image occlusion","Képkitakarás")).setView(form).setPositiveButton("OK",null).setNegativeButton(android.R.string.cancel,null).create();
+        dialog.setOnShowListener(v->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(x->{
+            try{
+                int n=Integer.parseInt(page.getText().toString().trim());if(n<1)throw new IllegalArgumentException();
+                String mask=bounds.getText().toString();OcclusionBounds.parse(mask);
+                String q=question.getText().toString().trim(),group=subject.getText().toString().trim();
+                if(q.length()<2||q.length()>300||group.length()>80)throw new IllegalArgumentException();
+                dialog.dismiss();createOcclusion(n,mask,q,group);
+            }catch(RuntimeException ex){bounds.setError(tr("Invalid page, question or mask.","Hibás oldal, kérdés vagy kitakarás."));}
+        }));dialog.show();
+    }
+    private void createOcclusion(int index,String mask,String question,String subject){
+        File source=stagedPdf;String title=pdfName;busy=true;updateButtons();
+        io.execute(()->{
+            android.graphics.Bitmap bitmap=null;
+            try(android.os.ParcelFileDescriptor fd=android.os.ParcelFileDescriptor.open(source,android.os.ParcelFileDescriptor.MODE_READ_ONLY);
+                android.graphics.pdf.PdfRenderer renderer=new android.graphics.pdf.PdfRenderer(fd)){
+                if(index>renderer.getPageCount())throw new IOException("Page out of range");
+                try(android.graphics.pdf.PdfRenderer.Page p=renderer.openPage(index-1)){
+                    int[] s=ExportDimensions.fit(p.getWidth(),p.getHeight(),144,2000000);
+                    bitmap=android.graphics.Bitmap.createBitmap(s[0],s[1],android.graphics.Bitmap.Config.ARGB_8888);
+                    bitmap.eraseColor(Color.WHITE);p.render(bitmap,null,null,android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
+                    java.io.ByteArrayOutputStream data=new java.io.ByteArrayOutputStream();
+                    if(!bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG,100,data))throw new IOException("Image encode failed");
+                    byte[] png=data.toByteArray();
+                    runOnUiThread(()->{
+                        if(isDestroyed())return;busy=false;updateButtons();
+                        previewOcclusion(png,index,title,mask,question,subject);
+                    });
+                }
+            }catch(Exception|OutOfMemoryError ex){runOnUiThread(()->{if(!isDestroyed()){busy=false;updateButtons();status.setText(tr("Image card failed.","A képes kártya elkészítése sikertelen."));}});}
+            finally{if(bitmap!=null)bitmap.recycle();}
+        });
+    }
+    private android.graphics.Bitmap maskedBitmap(byte[] png,String mask,boolean reveal)throws IOException{
+        android.graphics.BitmapFactory.Options options=new android.graphics.BitmapFactory.Options();options.inMutable=true;
+        android.graphics.Bitmap bitmap=android.graphics.BitmapFactory.decodeByteArray(png,0,png.length,options);
+        if(bitmap==null)throw new IOException("Invalid image");
+        if(!reveal){int[] r=OcclusionBounds.parse(mask).pixels(bitmap.getWidth(),bitmap.getHeight());android.graphics.Paint paint=new android.graphics.Paint();paint.setColor(Color.rgb(38,72,65));new android.graphics.Canvas(bitmap).drawRect(r[0],r[1],r[2],r[3],paint);}
+        return bitmap;
+    }
+    private android.widget.ImageView cardImage(android.graphics.Bitmap bitmap){
+        android.widget.ImageView image=new android.widget.ImageView(this);image.setImageBitmap(bitmap);image.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);image.setAdjustViewBounds(true);
+        image.setMaxHeight(dp(420));return image;
+    }
+    private void previewOcclusion(byte[] png,int page,String title,String mask,String question,String subject){
+        try{
+            android.graphics.Bitmap bitmap=maskedBitmap(png,mask,false);
+            AlertDialog dialog=new AlertDialog.Builder(this).setTitle(tr("Review mask","Kitakarás ellenőrzése")).setView(cardImage(bitmap))
+                .setNegativeButton(android.R.string.cancel,null).setPositiveButton(tr("Store card","Kártya mentése"),(d,w)->{
+                    try{StudyDeck.addImage(this,question,tr("Revealed region","Felfedett terület"),subject,title+" · p. "+page,mask,png);status.setText(tr("Image card stored locally.","A képes kártya helyben mentve."));}
+                    catch(Exception ex){status.setText(tr("Image card storage limit or error.","Képkártya-tárhelykorlát vagy hiba."));}
+                }).create();dialog.setOnDismissListener(d->bitmap.recycle());dialog.show();
+        }catch(Exception|OutOfMemoryError ex){status.setText(tr("Image preview failed.","A kép előnézete sikertelen."));}
+    }
+    private void showImageCard(org.json.JSONObject card,boolean reveal){
+        try{
+            File source=StudyDeck.imageFile(this,card);if(source.length()<8||source.length()>5000000)throw new IOException("Image unavailable");
+            byte[] png;try(InputStream in=new FileInputStream(source);java.io.ByteArrayOutputStream bytes=new java.io.ByteArrayOutputStream()){
+                byte[] buffer=new byte[8192];int count;while((count=in.read(buffer))!=-1){if(bytes.size()+count>5000000)throw new IOException("Image too large");bytes.write(buffer,0,count);}png=bytes.toByteArray();}
+            android.graphics.Bitmap bitmap=maskedBitmap(png,card.getString("mask"),reveal);
+            LinearLayout panel=new LinearLayout(this);panel.setOrientation(LinearLayout.VERTICAL);panel.setPadding(dp(12),dp(4),dp(12),dp(4));add(panel,cardImage(bitmap),0);
+            add(panel,text(card.optString("source"),12,MUTED,false),4);
+            ScrollView scroll=new ScrollView(this);scroll.addView(panel);
+            AlertDialog dialog=new AlertDialog.Builder(this).setTitle(card.getString("front")).setView(scroll).setNegativeButton(tr("Stop","Befejezés"),null)
+                .setPositiveButton(reveal?tr("Rate","Értékelés"):tr("Reveal","Felfedés"),(d,w)->{
+                    if(!reveal){showImageCard(card,true);return;}
+                    new AlertDialog.Builder(this).setTitle(tr("Rate your recall","Felidézés értékelése"))
+                        .setItems(new String[]{tr("Again","Újra"),tr("Hard","Nehéz"),tr("Good","Jó"),tr("Easy","Könnyű")},(x,y)->rateCard(card,y+1)).setNegativeButton(android.R.string.cancel,null).show();
+                }).create();dialog.setOnDismissListener(d->bitmap.recycle());dialog.show();
+        }catch(Exception|OutOfMemoryError ex){status.setText(tr("Card image unavailable.","A kártya képe nem érhető el."));}
     }
     private void importStudyTsv(Uri uri){
         busy=true;updateButtons();
@@ -889,7 +971,7 @@ public final class MainActivity extends Activity {
                 try{
                     org.json.JSONArray cards=StudyDeck.filtered(this,w==0?null:groups.get(w-1));
                     java.util.ArrayList<ExamQuestions.Pair> pairs=new java.util.ArrayList<>();
-                    for(int i=0;i<cards.length();i++){org.json.JSONObject c=cards.getJSONObject(i);pairs.add(new ExamQuestions.Pair(c.getString("front"),c.getString("back"),c.optString("source")));}
+                    for(int i=0;i<cards.length();i++){org.json.JSONObject c=cards.getJSONObject(i);if(!StudyDeck.hasImage(c))pairs.add(new ExamQuestions.Pair(c.getString("front"),c.getString("back"),c.optString("source")));}
                     java.util.List<ExamQuestions.Question> exam=ExamQuestions.build(pairs,20,new java.util.Random());
                     if(exam.isEmpty()){status.setText(tr("Need at least four distinct reviewed card answers.","Legalább négy különböző, ellenőrzött kártyaválasz szükséges."));return;}
                     examStep(exam,0,0);
@@ -942,6 +1024,7 @@ public final class MainActivity extends Activity {
             if(card==null){new AlertDialog.Builder(this).setTitle(tr("No due cards","Nincs esedékes kártya"))
                 .setMessage(tr("Review is complete for now. You can browse or edit stored cards.","Jelenleg nincs ismétlendő kártya. A tárolt kártyákat böngészheted és szerkesztheted."))
                 .setPositiveButton("OK",null).show();return;}
+            if(StudyDeck.hasImage(card)){showImageCard(card,false);return;}
             new AlertDialog.Builder(this).setTitle(card.getString("front")).setMessage(card.optString("source"))
                 .setNegativeButton(android.R.string.cancel,null).setPositiveButton(tr("Reveal answer","Válasz megjelenítése"),(d,w)->{
                     new AlertDialog.Builder(this).setTitle(card.optString("front")+"\n"+card.optString("back"))
@@ -990,7 +1073,7 @@ public final class MainActivity extends Activity {
     }
     private void exportCards(){
         try{String tsv=StudyDeck.exportTsv(this);if(tsv.isEmpty()){status.setText(tr("No cards to export.","Nincs exportálható kártya."));return;}
-            showAnalysis("tsv",tsv,tr("Two-column Anki TSV with source references. Review before import.","Kétoszlopos Anki TSV forráshivatkozásokkal. Importálás előtt ellenőrizd."));
+            showAnalysis("tsv",tsv,tr("Two-column Anki TSV with source references. Image cards are excluded. Review before import.","Kétoszlopos Anki TSV forráshivatkozásokkal. A képes kártyák kimaradnak. Importálás előtt ellenőrizd."));
         }catch(Exception ex){status.setText(tr("Deck export failed.","A pakli exportálása sikertelen."));}
     }
     private void editExistingPdf(Uri source){

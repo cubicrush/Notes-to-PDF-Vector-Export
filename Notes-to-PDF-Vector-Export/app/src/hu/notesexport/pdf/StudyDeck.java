@@ -20,6 +20,30 @@ final class StudyDeck {
     private static JSONObject card(String front,String back,String source)throws JSONException{
         return new JSONObject().put("id",UUID.randomUUID().toString()).put("front",front).put("back",back).put("source",source).put("box",0).put("due",0L);
     }
+    static boolean hasImage(JSONObject c){return c.has("image")&&c.has("mask");}
+    private static java.io.File mediaDir(Context c){return new java.io.File(c.getFilesDir(),"study-images");}
+    static java.io.File imageFile(Context ctx,JSONObject c)throws java.io.IOException{
+        String name=c.optString("image");
+        if(!name.matches("[a-f0-9-]{36}\\.png"))throw new java.io.IOException("Invalid card media");
+        return new java.io.File(mediaDir(ctx),name);
+    }
+    static void addImage(Context ctx,String front,String back,String subject,String source,String mask,byte[] png)throws Exception{
+        front=front.trim();back=back.trim();subject=normalizeSubject(subject);
+        OcclusionBounds.parse(mask);
+        if(!valid(front,back)||png.length<8||png.length>5000000)throw new java.io.IOException("Invalid image card");
+        JSONArray all=read(ctx);int images=0;long total=0;
+        for(int i=0;i<all.length();i++)if(hasImage(all.getJSONObject(i)))images++;
+        java.io.File dir=mediaDir(ctx);if(!dir.isDirectory()&&!dir.mkdirs())throw new java.io.IOException("Media directory unavailable");
+        java.io.File[] files=dir.listFiles();if(files!=null)for(java.io.File file:files)total+=file.length();
+        if(images>=50||total+png.length>100000000)throw new java.io.IOException("Media limit");
+        JSONObject c=card(front,back,source).put("subject",subject).put("mask",mask);
+        c.put("image",c.getString("id")+".png");
+        java.io.File target=imageFile(ctx,c);
+        try{
+            try(java.io.FileOutputStream out=new java.io.FileOutputStream(target)){out.write(png);out.getFD().sync();}
+            all.put(c);save(ctx,all);
+        }catch(Exception ex){target.delete();throw ex;}
+    }
     static String subject(JSONObject c){return c.optString("subject","").trim();}
     static String normalizeSubject(String s)throws JSONException{String v=s.trim();if(v.length()>80)throw new JSONException("Subject too long");return v;}
     static int add(Context ctx,String title,JSONArray candidates,boolean[] selected,String subject)throws JSONException{
@@ -62,9 +86,10 @@ final class StudyDeck {
         }throw new JSONException("Card not found");
     }
     static void delete(Context ctx,String id)throws JSONException{
-        JSONArray all=read(ctx),out=new JSONArray();
-        for(int i=0;i<all.length();i++){JSONObject c=all.getJSONObject(i);if(!id.equals(c.optString("id")))out.put(c);}
+        JSONArray all=read(ctx),out=new JSONArray();JSONObject removed=null;
+        for(int i=0;i<all.length();i++){JSONObject c=all.getJSONObject(i);if(!id.equals(c.optString("id")))out.put(c);else removed=c;}
         save(ctx,out);
+        if(removed!=null&&hasImage(removed))try{imageFile(ctx,removed).delete();}catch(java.io.IOException ignored){}
     }
     private static String field(String s){return s.replace('\t',' ').replace('\r',' ').replace('\n',' ');}
     static java.util.List<String> subjects(Context ctx)throws JSONException{
@@ -85,10 +110,11 @@ final class StudyDeck {
     static String exportTsv(Context ctx)throws JSONException{
         JSONArray all=read(ctx);StringBuilder out=new StringBuilder();
         for(int i=0;i<all.length();i++){JSONObject c=all.getJSONObject(i);
+            if(hasImage(c))continue;
             out.append(field(c.getString("front"))).append('\t').append(field(c.getString("back")));
             if(!c.optString("source").isEmpty())out.append(" (").append(field(c.optString("source"))).append(')');
             out.append('\n');
         }return out.toString();
     }
-    static void clear(Context c){prefs(c).edit().clear().commit();}
+    static void clear(Context c){if(prefs(c).edit().clear().commit()){java.io.File dir=mediaDir(c);java.io.File[] files=dir.listFiles();if(files!=null)for(java.io.File file:files)if(file.isFile())file.delete();dir.delete();}}
 }
