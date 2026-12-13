@@ -46,6 +46,8 @@ public final class NativeJobService extends Service {
                 }
                 if(!NativeJob.canRestart(this))throw new IOException("No complete input");
                 if(cancelRequested)throw new IOException("Cancelled");
+                String unsupported=NativeEligibility.unsupportedReason(NativeJob.input(this));
+                if(!unsupported.isEmpty()){NativeJob.unsupported(this,unsupported);return;}
                 NativeJob.partial(this).delete();
                 NativeJob.set(this,NativeJob.RUNNING);publish("Native Rust rendering");
                 int pages=NativeRenderer.checkpoint(NativeJob.input(this),NativeJob.partial(this),NativeJob.selection(this),NativeJob.checkpoints(this),workerCount(),(done,total)->{

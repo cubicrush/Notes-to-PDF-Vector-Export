@@ -6,11 +6,15 @@ import java.io.*;
 
 // One authorized native export at a time. Input and output never leave private storage.
 final class NativeJob {
-    static final String NONE="", COPYING="copying", READY="ready", RUNNING="running", DONE="done", FAILED="failed", CANCELLED="cancelled";
+    static final String NONE="", COPYING="copying", READY="ready", RUNNING="running", DONE="done", FAILED="failed", CANCELLED="cancelled", UNSUPPORTED="unsupported";
     private static SharedPreferences prefs(Context c){return c.getSharedPreferences("native_job_v1",Context.MODE_PRIVATE);}
     static String state(Context c){return prefs(c).getString("state",NONE);}
     static String name(Context c){return prefs(c).getString("name","Note-vector.pdf");}
     static String selection(Context c){return prefs(c).getString("selection","");}
+    static String reason(Context c){return prefs(c).getString("reason","");}
+    static boolean saved(Context c){return prefs(c).getBoolean("saved",false);}
+    static synchronized void markSaved(Context c)throws IOException{if(!DONE.equals(state(c))||!prefs(c).edit().putBoolean("saved",true).commit())throw new IOException("Cannot store saved state");}
+    static synchronized void unsupported(Context c,String reason)throws IOException{if(!prefs(c).edit().putString("state",UNSUPPORTED).putString("reason",reason).commit())throw new IOException("Cannot persist fallback");}
     static int pages(Context c){return prefs(c).getInt("pages",0);}
     static File input(Context c){return new File(c.getFilesDir(),"native-job.sdocx");}
     static File result(Context c){return new File(c.getFilesDir(),"native-job.pdf");}
