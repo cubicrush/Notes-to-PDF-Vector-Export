@@ -21,15 +21,17 @@ public final class PackageSmokeRunner extends Instrumentation {
         }
     }
     private void runSmoke()throws Exception{
-        // Use the instrumentation package's private storage, never the target deck.
-        android.content.Context ctx=getContext();
+        // Instrumentation executes with the target UID. Use unique temporary files
+        // only; never read, clear or mutate the target's stored deck.
+        android.content.Context ctx=getTargetContext();
         File apkg=File.createTempFile("smoke-",".apkg",ctx.getCacheDir());
         File dbFile=File.createTempFile("smoke-",".db",ctx.getCacheDir());
         File image=null;
         try{
             JSONObject text=new JSONObject().put("id","smoke-text").put("front","Q < &").put("back","A\nB").put("subject","Science");
-            JSONObject picture=new JSONObject().put("id","00000000-0000-4000-8000-000000000001").put("front","Hidden?").put("back","Reveal")
-                .put("image","00000000-0000-4000-8000-000000000001.png").put("mask","25,25,75,75");
+            String id=java.util.UUID.randomUUID().toString();
+            JSONObject picture=new JSONObject().put("id",id).put("front","Hidden?").put("back","Reveal")
+                .put("image",id+".png").put("mask","25,25,75,75");
             image=StudyDeck.imageFile(ctx,picture);File dir=image.getParentFile();
             require(dir.isDirectory()||dir.mkdirs(),"create media directory");
             Bitmap white=Bitmap.createBitmap(100,100,Bitmap.Config.ARGB_8888);
