@@ -87,3 +87,5 @@ Thirty-seventh pass: native checkpoint pages use the same 600-point target width
 Thirty-eighth pass: restricted legacy APKG text import, read-only schema-11 SQLite, bounded ZIP/database size and candidate count, no media extraction or execution of HTML, user review and skipped-card count. Basic Front/Back cards with one template only; modern package variants, images, custom templates, cloze and scheduler history are excluded. Android runtime compatibility remains unverified.
 
 Thirty-ninth pass: emulator smoke now performs actual APKG export-to-import roundtrip (one plain text card imported and one media card excluded), checks HTML entity decoding and answer preservation, and asserts native 600-point page width. Exact own-template answer prefix removal avoids changing ordinary imported answers. Runtime verification still depends on emulator execution.
+
+Device CI and regression repair: remove ambiguous Into<String> conversion in geometry fixture; explicitly start adb server before emulator, pin its port/serial, check acceleration, use current software GPU mode and capture early exits plus verbose emulator logs. Boot failure remains unverified until rerun.

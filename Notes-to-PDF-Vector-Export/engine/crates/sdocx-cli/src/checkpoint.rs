@@ -204,7 +204,7 @@ pub fn convert_checkpointed_workers(input:&Path,output:&Path,selection:&str,dir:
 mod tests{
     use super::*;
     #[test]fn samsung_geometry_preserves_vectors_and_page_aspect(){
-        let source=sdocx::RenderedPage::new(0,400,201,r#"<svg xmlns="http://www.w3.org/2000/svg" width="400" height="201"><path d="M5 5 L100 50" stroke="red"/></svg>"#.into());
+        let source=sdocx::RenderedPage::new(0,400,201,r#"<svg xmlns="http://www.w3.org/2000/svg" width="400" height="201"><path d="M5 5 L100 50" stroke="red"/></svg>"#);
         let raw=sdocx::render_svg_pages_pdf(&[source],&sdocx::PdfOptions::default()).unwrap();
         let normalized=samsung_geometry(&raw).unwrap();
         let pdf=Document::load_mem(&normalized).unwrap();let id=pdf.get_pages()[&1];
