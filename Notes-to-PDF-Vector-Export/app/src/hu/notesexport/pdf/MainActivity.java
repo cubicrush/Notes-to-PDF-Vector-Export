@@ -62,6 +62,7 @@ public final class MainActivity extends Activity {
     private String analysisContent = "", analysisFormat = "csv";
     private Button analysisButton, editPdfButton, studyButton, pngButton, ocrButton, pptxButton, nativeButton;
     private boolean nativeMode=false,nativeAttached=false;
+    private long nativeStartDeadline;
     private final android.os.Handler nativeHandler=new android.os.Handler(android.os.Looper.getMainLooper());
     private final Runnable nativePoll=new Runnable(){public void run(){checkNativeJob();if(!isDestroyed())nativeHandler.postDelayed(this,500);}};
     private Button recoverNativeButton;
@@ -530,7 +531,7 @@ public final class MainActivity extends Activity {
         try{
             NativeJob.begin(this,pdfName,selection);created=true;
             nativeAttached=true;NativeJobService.cancelRequested=false;
-            NativeJobService.start(this,source);
+            nativeStartDeadline=android.os.SystemClock.elapsedRealtime()+15000;NativeJobService.start(this,source);
             status.setText(tr("Native background export…","Natív háttérexport…"));
         }catch(IOException|RuntimeException ex){
             nativeAttached=false;
@@ -549,7 +550,7 @@ public final class MainActivity extends Activity {
         if(isDestroyed())return;
         String s=NativeJob.state(this);
         if(NativeJob.NONE.equals(s)){recoverNativeButton.setVisibility(View.GONE);return;}
-        if(NativeJobService.running||nativeAttached&&NativeJob.active(s)){
+        if(NativeJobService.running||nativeAttached&&NativeJob.active(s)&&android.os.SystemClock.elapsedRealtime()<nativeStartDeadline){
             nativeAttached=true;busy=true;cancellable=true;converted=false;vectorMode=true;
             recoverNativeButton.setVisibility(View.GONE);
             status.setText(NativeJob.COPYING.equals(s)?tr("Preparing background input…","Háttérexport bemenetének előkészítése…"):tr("Native background export…","Natív háttérexport…"));
@@ -581,7 +582,7 @@ public final class MainActivity extends Activity {
             .setNeutralButton(tr("Discard","Elvetés"),(d,w)->{NativeJob.clear(this);recoverNativeButton.setVisibility(View.GONE);})
             .setPositiveButton(can?tr("Restart","Újraindítás"):tr("Discard","Elvetés"),(d,w)->{
                 if(!can){NativeJob.clear(this);recoverNativeButton.setVisibility(View.GONE);return;}
-                try{nativeAttached=true;busy=true;cancellable=true;converted=false;cancelled=false;NativeJobService.cancelRequested=false;NativeJobService.start(this,null);updateButtons();}
+                try{nativeAttached=true;busy=true;cancellable=true;converted=false;cancelled=false;NativeJobService.cancelRequested=false;nativeStartDeadline=android.os.SystemClock.elapsedRealtime()+15000;NativeJobService.start(this,null);updateButtons();}
                 catch(RuntimeException ex){nativeAttached=false;busy=false;cancellable=false;updateButtons();}
             }).show();
     }
@@ -670,12 +671,12 @@ public final class MainActivity extends Activity {
         multiple.setText(tr("Experimental parallel double/triple bonds","Kísérleti párhuzamos kettős/hármas kötések"));
         if(kind.equals("mol"))add(form,multiple,4);
         android.widget.EditText grid=new android.widget.EditText(this),bounds=new android.widget.EditText(this),xEdges=new android.widget.EditText(this),yEdges=new android.widget.EditText(this);
-        android.widget.CheckBox autoGrid=new android.widget.CheckBox(this);autoGrid.setText(tr("Automatically detect ruled cells","Vonalazott cellák automatikus felismerése"));
+        android.widget.CheckBox autoGrid=new android.widget.CheckBox(this),borderless=new android.widget.CheckBox(this);autoGrid.setText(tr("Automatically detect ruled cells","Vonalazott cellák automatikus felismerése"));borderless.setText(tr("Borderless table: detect clear gutters","Vonalazás nélküli táblázat: üres sávok felismerése"));
         grid.setSingleLine(true);grid.setText("3,4");bounds.setSingleLine(true);bounds.setText("10,10,90,90");
         if(kind.equals("xlsx")){
             add(form,text(tr("Rows, columns (max 100 cells)","Sorok, oszlopok (maximum 100 cella)"),14,INK,false),4);add(form,grid,0);
             add(form,text(tr("Table bounds in page percentages: left, top, right, bottom","Táblázat határai az oldal %-ában: bal, felső, jobb, alsó"),14,INK,false),4);add(form,bounds,0);
-            add(form,autoGrid,4);xEdges.setHint("0,25,70,100");yEdges.setHint("0,15,50,100");xEdges.setSingleLine(true);yEdges.setSingleLine(true);
+            add(form,autoGrid,4);add(form,borderless,4);xEdges.setHint("0,25,70,100");yEdges.setHint("0,15,50,100");xEdges.setSingleLine(true);yEdges.setSingleLine(true);
             add(form,text(tr("Optional unequal column and row edges (% within table, 0 to 100). Leave both blank for equal cells.","Opcionális eltérő oszlop- és sorhatárok (táblázaton belüli %, 0–100). Mindkettő üres: egyenletes cellák."),13,MUTED,false),4);add(form,xEdges,0);add(form,yEdges,0);
         }
         String warning=kind.equals("csv")?tr("Use an isolated chart. Automatic calibration requires straight axes meeting at the lower-left. Logarithmic limits must be positive. Verify candidate curves.","Különálló diagramot használj. Automatikus kalibrációhoz egyenes, bal alul találkozó tengelyek szükségesek. Logaritmikus határok pozitívak legyenek. Ellenőrizd a jelölt görbéket."):
@@ -716,8 +717,8 @@ public final class MainActivity extends Activity {
                     int rows=Integer.parseInt(rc[0].trim()),cols=Integer.parseInt(rc[1].trim());
                     if(rows<1||cols<1||(long)rows*cols>100)throw new IllegalArgumentException();
                     org.json.JSONArray border=new org.json.JSONArray();for(String s:bb){double n=Double.parseDouble(s.trim());if(!Double.isFinite(n)||n<0||n>100)throw new IllegalArgumentException();border.put(n);}
-                    cal.put("rows",rows);cal.put("cols",cols);cal.put("bounds",border);cal.put("language",handwritingLanguage);cal.put("auto",autoGrid.isChecked());
-                    if(!autoGrid.isChecked()&&(!xEdges.getText().toString().trim().isEmpty()||!yEdges.getText().toString().trim().isEmpty())){
+                    cal.put("rows",rows);cal.put("cols",cols);cal.put("bounds",border);cal.put("language",handwritingLanguage);cal.put("auto",autoGrid.isChecked());cal.put("borderless",borderless.isChecked());if(autoGrid.isChecked()&&borderless.isChecked())throw new IllegalArgumentException();
+                    if(!autoGrid.isChecked()&&!borderless.isChecked()&&(!xEdges.getText().toString().trim().isEmpty()||!yEdges.getText().toString().trim().isEmpty())){
                         String[] axes={xEdges.getText().toString(),yEdges.getText().toString()};String[] keys={"xEdges","yEdges"};
                         for(int k=0;k<2;k++){org.json.JSONArray values=new org.json.JSONArray();for(String token:axes[k].split(",")){double n=Double.parseDouble(token.trim());if(!Double.isFinite(n)||n<0||n>100)throw new IllegalArgumentException();values.put(n);}cal.put(keys[k],values);}
                     }

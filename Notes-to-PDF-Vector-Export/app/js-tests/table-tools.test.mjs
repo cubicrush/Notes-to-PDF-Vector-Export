@@ -46,3 +46,14 @@ test('XLSX preserves a rectangular merged range',()=>{
  const xml=strFromU8(unzipSync(spreadsheetBytes([['Header',''],['A','B']],[{row:0,col:0,endRow:0,endCol:1}]))['xl/worksheets/sheet1.xml']);
  assert.match(xml,/<mergeCell ref="A1:B1"\/>/);
 });
+
+test('borderless table detects strong empty gutters with unequal cells',()=>{
+ const replay={width:100,height:100,strokes:[line(8,10,15,20),line(18,10,24,20),line(60,12,70,23),line(10,65,21,75),line(65,65,76,76)]};
+ const r=gridStrokes(replay,{bounds:[0,0,100,100],rows:2,cols:2,borderless:true});
+ assert.deepEqual(r.cells.map(a=>a.length),[2,1,1,1]);
+ assert.equal(r.merges.length,0);
+});
+test('borderless table rejects ambiguous equally sized gaps',()=>{
+ const replay={width:100,height:100,strokes:[line(10,10,20,20),line(40,10,50,20),line(70,10,80,20)]};
+ assert.throws(()=>gridStrokes(replay,{bounds:[0,0,100,100],rows:1,cols:2,borderless:true}),/Ambiguous/);
+});

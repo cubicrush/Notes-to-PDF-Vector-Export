@@ -87,10 +87,36 @@ export function detectRuledGrid(replay,bounds,ink=collect(replay)){
  }
  return {x:xs.map(g=>g.at),y:ys.map(g=>g.at),merges};
 }
+// Borderless mode: find the strongest globally empty gutters, with a user
+// supplied expected row/column count. Reject overlapping or ambiguous layouts.
+export function detectBorderlessGrid(replay,config,ink=collect(replay)){
+ const [l,t,r,b]=boundsFor(replay,config.bounds),{rows,cols}=config;
+ if(!Number.isInteger(rows)||!Number.isInteger(cols)||rows<1||cols<1||rows*cols>100)throw Error('Use 1–100 cells.');
+ const inside=ink.filter(s=>s.x1>=l&&s.x0<=r&&s.y1>=t&&s.y0<=b);
+ if(!inside.length||inside.some(s=>s.x0<l||s.x1>r||s.y0<t||s.y1>b))throw Error('Select a complete borderless table region.');
+ function edges(lo,hi,count,axis){
+  if(count===1)return [lo,hi];
+  const ranges=inside.map(s=>axis==='x'?[s.x0,s.x1]:[s.y0,s.y1]).sort((a,b)=>a[0]-b[0]);
+  const merged=[];
+  for(const [a,b] of ranges){
+   const last=merged.at(-1);
+   if(last&&a<=last[1])last[1]=Math.max(last[1],b);
+   else merged.push([a,b]);
+  }
+  const candidates=[];
+  for(let i=1;i<merged.length;i++){const gap=merged[i][0]-merged[i-1][1];if(gap>=Math.max(3,(hi-lo)*.012))candidates.push({gap,at:(merged[i][0]+merged[i-1][1])/2});}
+  candidates.sort((a,b)=>b.gap-a.gap);
+  if(candidates.length<count-1)throw Error('Not enough clear empty gutters. Enter manual boundaries.');
+  if(candidates.length>=count&&candidates[count-2].gap<1.4*candidates[count-1].gap)throw Error('Ambiguous empty gutters. Enter manual boundaries.');
+  return [lo,...candidates.slice(0,count-1).map(s=>s.at).sort((a,b)=>a-b),hi];
+ }
+ return {x:edges(l,r,cols,'x'),y:edges(t,b,rows,'y'),merges:[]};
+}
 export function gridStrokes(replay,config){
  const ink=collect(replay),[l,t,r,b]=boundsFor(replay,config.bounds);
  let x,y,merges=[];
- if(config.auto){({x,y,merges}=detectRuledGrid(replay,config.bounds,ink));}
+ if(config.borderless){({x,y,merges}=detectBorderlessGrid(replay,config,ink));}
+ else if(config.auto){({x,y,merges}=detectRuledGrid(replay,config.bounds,ink));}
  else if(config.xEdges||config.yEdges){
   const valid=a=>Array.isArray(a)&&a.length>=2&&a.every((v,i)=>Number.isFinite(v)&&v>=0&&v<=100&&(!i||v>a[i-1]));
   if(!valid(config.xEdges)||!valid(config.yEdges)||config.xEdges[0]!==0||config.yEdges[0]!==0||config.xEdges.at(-1)!==100||config.yEdges.at(-1)!==100)throw Error('Manual edges must increase from 0 to 100.');
