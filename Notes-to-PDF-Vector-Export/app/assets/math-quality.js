@@ -2,10 +2,13 @@
 export function prepareFormulaImage(gray,w,h){
  if(!Number.isInteger(w)||!Number.isInteger(h)||w<1||h<1||w*h>16000000||gray.length!==w*h)throw Error('Invalid grayscale image.');
  let l=w,r=-1,t=h,b=-1;
- for(let y=0;y<h;y++)for(let x=0;x<w;x++)if(gray[y*w+x]<200){l=Math.min(l,x);r=Math.max(r,x);t=Math.min(t,y);b=Math.max(b,y);}
+ for(let y=0;y<h;y++)for(let x=0;x<w;x++)if(gray[y*w+x]<240){l=Math.min(l,x);r=Math.max(r,x);t=Math.min(t,y);b=Math.max(b,y);}
  if(r<l||b<t)throw Error('Empty formula crop.');
- const cw=r-l+1,ch=b-t+1,s=Math.min(408/cw,408/ch),dw=Math.max(1,Math.round(cw*s)),dh=Math.max(1,Math.round(ch*s)),ox=Math.floor((448-dw)/2),oy=Math.floor((448-dh)/2);
- const out=new Uint8ClampedArray(448*448).fill(255);
+ // TexTeller upstream: resize the trimmed image to at most 448 on its long side,
+ // then pad at right/bottom with zero *after normalization*. In byte space
+ // 0.9545467 * 255 = 243.409, so 243 approximates normalized zero.
+ const cw=r-l+1,ch=b-t+1,s=Math.min(448/cw,448/ch),dw=Math.max(1,Math.floor(cw*s)),dh=Math.max(1,Math.floor(ch*s)),ox=0,oy=0;
+ const out=new Uint8ClampedArray(448*448).fill(243);
  // Bilinear interpolation rather than stretching text to a square.
  for(let y=0;y<dh;y++)for(let x=0;x<dw;x++){
   const sx=Math.max(0,Math.min(cw-1,(x+.5)*cw/dw-.5)),sy=Math.max(0,Math.min(ch-1,(y+.5)*ch/dh-.5));

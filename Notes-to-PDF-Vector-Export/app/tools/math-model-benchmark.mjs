@@ -13,7 +13,7 @@ const items=JSON.parse(readFileSync(manifestPath,'utf8'));
 if(!Array.isArray(items)||!items.length||items.length>200)throw Error('Invalid manifest');
 const normalized=comparableLatex;
 const start=performance.now();
-const pipe=await pipeline('image-to-text','onnx-community/TexTeller3-ONNX',{device:'cpu',dtype:'q8',local_files_only:true});
+const pipe=await pipeline('image-to-text','onnx-community/TexTeller3-ONNX',{device:'cpu',dtype:process.env.MATH_DTYPE==='fp32'?'fp32':'q8',local_files_only:true});
 const loadMs=performance.now()-start,results=[];
 try{
  for(const item of items){

@@ -24,7 +24,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [math, assistant, semantic]
+        mode: [math, math-fp32, assistant, extractive, semantic]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -45,13 +45,17 @@ jobs:
           status=0
           node tools/semantic-model-benchmark.mjs src/debug/assets/ml/models math-report/semantic.json || status=1
           cat math-report/semantic.json || true
-          if [[ "${{ matrix.mode }}" == math ]]; then
+          if [[ "${{ matrix.mode }}" == math || "${{ matrix.mode }}" == math-fp32 ]]; then
+            if [[ "${{ matrix.mode }}" == math-fp32 ]]; then export MATH_DTYPE=fp32; fi
             node tools/math-model-benchmark.mjs src/debug/assets/ml/models math-fixtures/manifest.json math-report/report.json || status=1
             cat math-report/report.json || true
             node -e 'const r=require("./math-report/report.json");if(r.exact!==r.total)process.exit(1)' || status=1
           elif [[ "${{ matrix.mode }}" == assistant ]]; then
             node tools/assistant-model-benchmark.mjs src/debug/assets/ml/models math-report/assistant.json || status=1
             cat math-report/assistant.json || true
+          elif [[ "${{ matrix.mode }}" == extractive ]]; then
+            node tools/extractive-model-benchmark.mjs src/debug/assets/ml/models math-report/extractive.json || status=1
+            cat math-report/extractive.json || true
           fi
           exit "$status"
       - uses: actions/upload-artifact@v4

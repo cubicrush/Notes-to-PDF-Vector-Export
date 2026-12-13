@@ -7,9 +7,11 @@ DEST="$1"
 MODE="$2"
 mkdir -p "$DEST/models"
 npm install --no-save --no-audit --no-fund @huggingface/transformers@3.8.1
-if [[ "$MODE" == math ]]; then
+if [[ "$MODE" == math || "$MODE" == math-fp32 ]]; then
 mkdir -p "$DEST/models/$MODEL/onnx"
-for f in config.json generation_config.json preprocessor_config.json tokenizer.json tokenizer_config.json special_tokens_map.json added_tokens.json merges.txt vocab.json README.md onnx/encoder_model_quantized.onnx onnx/decoder_model_merged_quantized.onnx; do
+SUFFIX="_quantized"
+if [[ "$MODE" == math-fp32 ]]; then SUFFIX=""; fi
+for f in config.json generation_config.json preprocessor_config.json tokenizer.json tokenizer_config.json special_tokens_map.json added_tokens.json merges.txt vocab.json README.md "onnx/encoder_model${SUFFIX}.onnx" "onnx/decoder_model_merged${SUFFIX}.onnx"; do
   curl --fail --location --retry 3 --connect-timeout 30 --max-time 600 "$BASE/$f" -o "$DEST/models/$MODEL/$f"
   test -s "$DEST/models/$MODEL/$f"
 done
@@ -21,11 +23,20 @@ elif [[ "$MODE" == assistant ]]; then
     curl --fail --location --retry 3 --connect-timeout 30 --max-time 600 "https://huggingface.co/$MODEL/resolve/$REV/$f" -o "$DEST/models/$MODEL/$f"
     test -s "$DEST/models/$MODEL/$f"
   done
+elif [[ "$MODE" == extractive ]]; then
+  MODEL="onnx-community/xlm-roberta-base-squad2-distilled-ONNX"
+  REV="484112f"
+  mkdir -p "$DEST/models/$MODEL/onnx"
+  for f in config.json tokenizer.json tokenizer_config.json special_tokens_map.json README.md onnx/model_quantized.onnx; do
+    curl --fail --location --retry 3 --connect-timeout 30 --max-time 600 "https://huggingface.co/$MODEL/resolve/$REV/$f" -o "$DEST/models/$MODEL/$f"
+    test -s "$DEST/models/$MODEL/$f"
+  done
+  curl --fail --location --retry 3 --connect-timeout 30 --max-time 60 "https://huggingface.co/deepset/xlm-roberta-base-squad2-distilled/raw/main/README.md" -o "$DEST/models/$MODEL/BASE-MODEL-CARD.md"
 elif [[ "$MODE" == semantic ]]; then
   MODEL="Xenova/paraphrase-multilingual-MiniLM-L12-v2"
   REV="2c4055b"
 else
-  echo "Expected math, assistant or semantic mode"; exit 1
+  echo "Expected math, math-fp32, assistant, extractive or semantic mode"; exit 1
 fi
 EMBED="Xenova/paraphrase-multilingual-MiniLM-L12-v2"
 EMBED_REV="2c4055b"
@@ -40,6 +51,6 @@ cp node_modules/@huggingface/transformers/LICENSE "$DEST/TRANSFORMERS-LICENSE.tx
 for f in LICENSE LICENSE.txt ThirdPartyNotices.txt; do
   if [[ -f "node_modules/onnxruntime-web/$f" ]]; then cp "node_modules/onnxruntime-web/$f" "$DEST/ORT-$f"; fi
 done
-printf 'Model: %s\nRevision: %s\nModel card declares Apache-2.0; experimental debug only.\n' "$MODEL" "$REV" > "$DEST/MODEL-NOTICE.txt"
+printf 'Model: %s\nRevision: %s\nSee individual model cards and base-model notices; experimental debug only.\n' "$MODEL" "$REV" > "$DEST/MODEL-NOTICE.txt"
 printf 'Embedding: %s\nRevision: %s\nBase model Apache-2.0: sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2\n' "$EMBED" "$EMBED_REV" >> "$DEST/MODEL-NOTICE.txt"
 (cd "$DEST" && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)

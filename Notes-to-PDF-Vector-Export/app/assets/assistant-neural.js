@@ -1,3 +1,5 @@
+import {createSourceQA} from './extractive-model.js';
+import {answerFromSources} from './extractive-tools.js';
 import {retrieveLocalSemantics} from './semantic-neural.js';
 import {assistantPrompt,reviewedAnswer} from './assistant-tools.js';
 export async function answerLocalQuestion(query,pages,progress,cancelled){
@@ -5,6 +7,19 @@ export async function answerLocalQuestion(query,pages,progress,cancelled){
  if(cancelled())throw Error('Cancelled.');
  const {pipeline,env}=await import('/ml/transformers.web.min.js');
  env.allowRemoteModels=false;env.allowLocalModels=true;
+ // Prefer the non-generative source span model when installed. Qwen remains
+ // experimental and separately gated by its own model quality tests.
+ let response;
+ try{response=await fetch('/ml/models/onnx-community/xlm-roberta-base-squad2-distilled-ONNX/config.json',{cache:'no-store'});}catch{}
+ if(response?.ok){
+  let qa;
+  try{
+   progress('Loading local assistant',0,0);
+   qa=await createSourceQA({pipeline,device:'wasm'});
+   const extracted=await answerFromSources(query,result.results,async(q,c)=>{if(cancelled())throw Error('Cancelled.');return qa.answer(q,c);});
+   return {content:extracted.content,summary:'Local extractive neural assistant. The selected answer is verbatim from an indexed source. Verify relevance, units and context; no generated explanation.'};
+  }finally{if(qa)await qa.dispose();}
+ }
  const {messages,sources}=assistantPrompt(query,result.results);
  let model;
  try{

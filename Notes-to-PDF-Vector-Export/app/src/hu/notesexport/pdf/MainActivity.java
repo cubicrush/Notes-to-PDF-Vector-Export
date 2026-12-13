@@ -350,6 +350,8 @@ public final class MainActivity extends Activity {
                         case "/Roboto-Regular.ttf": return asset("Roboto-Regular.ttf", "font/ttf", null);
                         case "/fflate.js": return asset("fflate.js", "text/javascript", "utf-8");
                         case "/engine.js": return asset("engine.js", "text/javascript", "utf-8");
+                        case "/extractive-tools.js": return asset("extractive-tools.js", "text/javascript", "utf-8");
+                        case "/extractive-model.js": return asset("extractive-model.js", "text/javascript", "utf-8");
                         case "/assistant-tools.js": return asset("assistant-tools.js", "text/javascript", "utf-8");
                         case "/assistant-neural.js": return asset("assistant-neural.js", "text/javascript", "utf-8");
                         case "/semantic-tools.js": return asset("semantic-tools.js", "text/javascript", "utf-8");
@@ -730,7 +732,9 @@ public final class MainActivity extends Activity {
             }).show();
     }
     private boolean assistantModelAvailable(){
-        if(!semanticModelAvailable()||!modelMemoryAvailable(4000))return false;
+        if(!semanticModelAvailable())return false;
+        if(modelMemoryAvailable(2500))try(InputStream ignored=getAssets().open("ml/models/onnx-community/xlm-roberta-base-squad2-distilled-ONNX/config.json")){return true;}catch(IOException ex){}
+        if(!modelMemoryAvailable(4000))return false;
         try(InputStream ignored=getAssets().open("ml/models/onnx-community/Qwen2.5-0.5B-Instruct/config.json")){return true;}catch(IOException ex){return false;}
     }
     private boolean semanticModelAvailable(){
@@ -1482,7 +1486,7 @@ public final class MainActivity extends Activity {
         android.widget.CheckBox question=new android.widget.CheckBox(this);question.setText(tr("Question mode: source excerpts (not an AI answer)","Kérdésmód: forrásrészletek (nem AI-válasz)"));
         android.widget.CheckBox semantic=new android.widget.CheckBox(this);semantic.setText(tr("Semantic search (optional model APK)","Szemantikus keresés (külön modell-APK)"));semantic.setEnabled(semanticModelAvailable());
         LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);form.setPadding(dp(16),dp(8),dp(16),dp(8));add(form,field,0);add(form,question,4);add(form,semantic,4);
-        android.widget.CheckBox assistant=new android.widget.CheckBox(this);assistant.setText(tr("Local AI answer draft (assistant APK)","Helyi AI-választervezet (asszisztens-APK)"));assistant.setEnabled(assistantModelAvailable());add(form,assistant,4);
+        android.widget.CheckBox assistant=new android.widget.CheckBox(this);assistant.setText(tr("Local AI answer candidate (assistant APK)","Helyi AI-válaszjelölt (asszisztens-APK)"));assistant.setEnabled(assistantModelAvailable());add(form,assistant,4);
         new AlertDialog.Builder(this).setTitle(tr("Search recognized notes","Keresés a felismert jegyzetekben")).setView(form)
             .setNegativeButton(android.R.string.cancel,null).setNeutralButton(tr("Clear index","Index törlése"),(d,w)->
                 new AlertDialog.Builder(this).setMessage(tr("Delete all locally indexed text?","Törlöd az összes helyi indexelt szöveget?"))
