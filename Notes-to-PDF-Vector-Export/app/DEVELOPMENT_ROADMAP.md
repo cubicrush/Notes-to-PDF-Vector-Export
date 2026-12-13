@@ -49,3 +49,5 @@ Nineteenth pass: native page checkpoints in private storage, versioned staged-in
 Twentieth pass: optional borderless-table inference from globally empty gutters with explicit expected row/column counts; rejects ambiguous splits and clipped ink, no inference of borderless merges. Native service startup grace period prevents permanent busy UI if foreground start never happens.
 
 Twenty-first pass: corrected Rust callback expression and distinct atomic temporary names. Study subjects are editable and selectable for review/browse; card-level correct and total review counters, aggregate due/mastered/accuracy statistics per subject. Legacy cards remain unassigned with zero counters. Added pure-Java statistics tests.
+
+Twenty-second pass: experimental RXN export for one unlabeled carbon skeleton on either side of one horizontal arrow, direction detection, rejects unlabeled extra ink near arrow; no full reaction OCR. CI native/raw WASM pixel parity and composition comparison report, Node timing and peak RSS on a repository fixture. Optional offline TexTeller q4 host benchmark script, not run; no weight redistribution or app integration.

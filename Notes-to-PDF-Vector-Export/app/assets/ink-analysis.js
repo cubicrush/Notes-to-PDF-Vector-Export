@@ -205,3 +205,46 @@ export function relabelMol(content,spec){
  }
  return {content:lines.join('\n'),summary:n+' atoms, '+m+' bonds; manually assigned atom labels. Neutral valence bounds checked; verify hydrogen counts, charges and stereochemistry separately.'};
 }
+
+// First reaction candidate: one isolated skeletal molecule on each side of a
+// clearly drawn horizontal arrow. Labels, reagents and atom mapping are not inferred.
+export function reactionRxn(replay,{multipleBonds=false}={}){
+ const all=strokes(replay),unit=Math.max(1,Math.min(replay.width,replay.height)*.006);
+ const candidates=[];
+ for(let i=0;i<all.length;i++){
+  const shaft=all[i];if(!straight(shaft,unit))continue;
+  const a=shaft[0],b=shaft.at(-1),length=distance(a,b);
+  if(length<unit*12||Math.abs(a.y-b.y)>unit*2)continue;
+  for(const [tip,tail] of [[a,b],[b,a]]){
+   const direction=Math.sign(tip.x-tail.x);if(!direction)continue;
+   const heads=[];
+   for(let j=0;j<all.length;j++){
+    if(i===j)continue;const p=simplify(all[j],unit*.65);
+    const arms=[];
+    if(p.length===2){
+     const close=distance(p[0],tip)<=unit*2?p[1]:distance(p[1],tip)<=unit*2?p[0]:null;
+     if(close)arms.push(close);
+    }else if(p.length===3&&distance(p[1],tip)<=unit*2)arms.push(p[0],p[2]);
+    for(const q of arms){
+     const back=(tip.x-q.x)*direction,vertical=q.y-tip.y;
+     if(back>=unit*2&&back<=length*.4&&Math.abs(vertical)>=unit*1.5&&Math.abs(vertical)<=length*.35)heads.push({j,sign:Math.sign(vertical)});
+    }
+   }
+   const up=heads.filter(h=>h.sign<0),down=heads.filter(h=>h.sign>0);
+   if(up.length===1&&down.length===1)candidates.push({i,head:[up[0].j,down[0].j],tip,tail,direction});
+  }
+ }
+ if(candidates.length!==1)throw Error('Expected exactly one unambiguous horizontal reaction arrow.');
+ const c=candidates[0],l=Math.min(c.tip.x,c.tail.x),r=Math.max(c.tip.x,c.tail.x),ignore=new Set([c.i,...c.head]),left=[],right=[];
+ for(let i=0;i<all.length;i++){
+  if(ignore.has(i))continue;
+  const p=all[i],min=Math.min(...p.map(q=>q.x)),max=Math.max(...p.map(q=>q.x));
+  if(max<l-unit)left.push(p);
+  else if(min>r+unit)right.push(p);
+  else throw Error('Unassigned ink near reaction arrow; remove labels and isolate the two skeletons.');
+ }
+ if(!left.length||!right.length)throw Error('A molecule is required on both sides.');
+ const mol=ss=>skeletalMol({width:replay.width,height:replay.height,strokes:ss.map(points=>({stroke:{points}}))},{multipleBonds}).content.trimEnd();
+ const first=mol(c.direction>0?left:right),second=mol(c.direction>0?right:left);
+ return {content:['$RXN','Experimental reaction candidate','Notes to PDF','','  1  1','$MOL',first,'$MOL',second,''].join('\n'),summary:'One reactant and one product, inferred arrow direction. Unlabeled carbon skeletons only. No reagent, atom mapping, stoichiometry or charge recognition; review both structures.'};
+}

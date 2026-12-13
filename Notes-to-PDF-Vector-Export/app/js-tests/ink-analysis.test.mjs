@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {digitizePlot,skeletalMol,relabelMol} from '../assets/ink-analysis.js';
+import {digitizePlot,skeletalMol,relabelMol,reactionRxn} from '../assets/ink-analysis.js';
 const replay=lines=>({width:600,height:800,strokes:lines.map(points=>({geometry:{profile:'Pen'},stroke:{points:points.map(([x,y])=>({x,y}))}}))});
 test('linear graph calibration maps source coordinates into data units',()=>{
  const r=digitizePlot(replay([[[50,450],[450,450]],[[50,450],[50,50]],[[50,450],[250,250],[450,50]]]),{xmin:0,xmax:10,ymin:0,ymax:20});
@@ -58,4 +58,19 @@ test('a neutral oxygen cannot be assigned to a triple bond',()=>{
  const original=skeletalMol(replay([[[100,100],[200,100]],[[115,114],[185,114]],[[115,86],[185,86]]]),{multipleBonds:true});
  assert.throws(()=>relabelMol(original.content,'1: O'),/exceeds supported neutral valence/);
  assert.match(relabelMol(original.content,'1: N').content,/ N /);
+});
+
+test('reaction candidate detects arrow direction and exports two MOL blocks',()=>{
+ const r=replay([[[30,150],[75,120],[110,150]],[[180,150],[320,150]],[[292,125],[320,150],[292,175]],[[380,150],[440,150]]]);
+ const result=reactionRxn(r);
+ assert.match(result.content,/^\$RXN\n/);assert.match(result.content,/\n  1  1\n/);
+ assert.equal(result.content.split('$MOL').length,3);
+ assert.match(result.content.split('$MOL')[1],/\n  3  2/);
+});
+test('reaction arrow pointing left reverses reactant and product',()=>{
+ const r=replay([[[30,150],[75,120],[110,150]],[[180,150],[320,150]],[[208,125],[180,150],[208,175]],[[380,150],[440,150]]]);
+ assert.match(reactionRxn(r).content.split('$MOL')[1],/\n  2  1/);
+});
+test('reaction refuses a shaft without arrowhead',()=>{
+ assert.throws(()=>reactionRxn(replay([[[30,150],[75,120]],[[180,150],[320,150]],[[380,150],[440,150]]])),/unambiguous/);
 });

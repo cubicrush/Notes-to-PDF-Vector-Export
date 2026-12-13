@@ -3,7 +3,7 @@ import { compose, composeNative, decodeCard } from './compose.js';
 import { unzipSync } from './fflate.js';
 import { recognizePage } from './handwriting.js';
 import { finishPdf, mergePdfs, editPdf } from './pdf-tools.js';
-import { digitizePlot, skeletalMol, relabelMol } from './ink-analysis.js';
+import { digitizePlot, skeletalMol, relabelMol, reactionRxn } from './ink-analysis.js';
 import { analyzePlotCsv, studyNotes } from './science-tools.js';
 import { extractStoredLatex, exportSourceSvg } from './source-exports.js';
 import { recognizeGrid, spreadsheetBytes } from './table-tools.js';
@@ -164,7 +164,7 @@ export async function start(bridge) {
             }
             else {
                 const replay=request({kind:'replay',page:page-1});
-                result=kind==='csv'?digitizePlot(replay,calibration):skeletalMol(replay,{multipleBonds:calibration?.multipleBonds===true});
+                result=kind==='csv'?digitizePlot(replay,calibration):kind==='rxn'?reactionRxn(replay,{multipleBonds:calibration?.multipleBonds===true}):skeletalMol(replay,{multipleBonds:calibration?.multipleBonds===true});
             }
             bridge.analysisResult(kind==='texink'?'tex':kind,result.content,result.summary);
         }catch(error){bridge.analysisResult(kind==='texink'?'tex':kind,'',String(error));}

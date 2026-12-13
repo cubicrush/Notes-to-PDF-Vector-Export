@@ -68,6 +68,41 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  renderer-parity:
+    name: Native and WASM visual comparison
+    needs: [native-reference, rust]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: Notes-to-PDF-Vector-Export
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          name: native-reference-benchmark
+          path: Notes-to-PDF-Vector-Export/parity-native
+      - uses: actions/download-artifact@v4
+        with:
+          name: rust-wasm-browser-engine
+          path: Notes-to-PDF-Vector-Export/app/assets
+      - name: Install PDF renderer
+        run: sudo apt-get update && sudo apt-get install -y poppler-utils
+      - name: Compare reference pixels and resource use
+        run: node app/tools/renderer-parity.mjs parity-native/fixture.pdf engine/crates/sdocx/tests/fixtures/native_body_table.sdocx parity-report
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: renderer-parity-report
+          path: Notes-to-PDF-Vector-Export/parity-report/
+          if-no-files-found: ignore
+          retention-days: 14
+
   javascript:
     name: JavaScript regression tests
     runs-on: ubuntu-24.04

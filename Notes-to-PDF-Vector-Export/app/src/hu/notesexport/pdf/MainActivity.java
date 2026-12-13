@@ -651,7 +651,7 @@ public final class MainActivity extends Activity {
     private void chooseAnalysis(){
         if(!ready||busy||note==null||!vectorUnlocked)return;
         new AlertDialog.Builder(this).setTitle(tr("Experimental drawing tools","Kísérleti rajzfeldolgozás"))
-            .setItems(new String[]{tr("Calibrated chart → CSV","Kalibrált diagram → CSV"),tr("Unlabeled carbon skeleton → MOL","Jelöletlen szénváz → MOL"),tr("Stored formulas → LaTeX","Tárolt képletek → LaTeX"),tr("Source page → SVG","Forrásoldal → SVG"),tr("Calibrated handwritten table → Excel","Kalibrált kézírásos táblázat → Excel"),tr("Handwritten formula → LaTeX (experimental)","Kézzel írt képlet → LaTeX (kísérleti)")},(d,w)->analysisParameters(new String[]{"csv","mol","tex","svg","xlsx","texink"}[w])).show();
+            .setItems(new String[]{tr("Calibrated chart → CSV","Kalibrált diagram → CSV"),tr("Unlabeled carbon skeleton → MOL","Jelöletlen szénváz → MOL"),tr("Stored formulas → LaTeX","Tárolt képletek → LaTeX"),tr("Source page → SVG","Forrásoldal → SVG"),tr("Calibrated handwritten table → Excel","Kalibrált kézírásos táblázat → Excel"),tr("Handwritten formula → LaTeX (experimental)","Kézzel írt képlet → LaTeX (kísérleti)"),tr("Simple skeletal reaction → RXN","Egyszerű szénvázas reakció → RXN")},(d,w)->analysisParameters(new String[]{"csv","mol","tex","svg","xlsx","texink","rxn"}[w])).show();
     }
     private void analysisParameters(String kind){
         LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);form.setPadding(dp(20),dp(8),dp(20),dp(8));
@@ -669,7 +669,7 @@ public final class MainActivity extends Activity {
         }
         android.widget.CheckBox multiple=new android.widget.CheckBox(this);
         multiple.setText(tr("Experimental parallel double/triple bonds","Kísérleti párhuzamos kettős/hármas kötések"));
-        if(kind.equals("mol"))add(form,multiple,4);
+        if(kind.equals("mol")||kind.equals("rxn"))add(form,multiple,4);
         android.widget.EditText grid=new android.widget.EditText(this),bounds=new android.widget.EditText(this),xEdges=new android.widget.EditText(this),yEdges=new android.widget.EditText(this);
         android.widget.CheckBox autoGrid=new android.widget.CheckBox(this),borderless=new android.widget.CheckBox(this);autoGrid.setText(tr("Automatically detect ruled cells","Vonalazott cellák automatikus felismerése"));borderless.setText(tr("Borderless table: detect clear gutters","Vonalazás nélküli táblázat: üres sávok felismerése"));
         grid.setSingleLine(true);grid.setText("3,4");bounds.setSingleLine(true);bounds.setText("10,10,90,90");
@@ -682,6 +682,7 @@ public final class MainActivity extends Activity {
         String warning=kind.equals("csv")?tr("Use an isolated chart. Automatic calibration requires straight axes meeting at the lower-left. Logarithmic limits must be positive. Verify candidate curves.","Különálló diagramot használj. Automatikus kalibrációhoz egyenes, bal alul találkozó tengelyek szükségesek. Logaritmikus határok pozitívak legyenek. Ellenőrizd a jelölt görbéket."):
             tr("Use an isolated unlabeled carbon skeleton. Parallel-bond detection is optional and experimental; atom labels, charges and stereochemistry are not recognized. Verify every bond.","Különálló, jelöletlen szénvázat használj. A párhuzamos többszörös kötések felismerése opcionális és kísérleti; atomjelölés, töltés és sztereokémia nem felismerhető. Ellenőrizd minden kötést.");
         if(kind.equals("texink")){bounds.setText("0,0,100,100");add(form,text(tr("Formula bounds (%): left, top, right, bottom","Képlet határai (%): bal, felső, jobb, alsó"),14,INK,false),4);add(form,bounds,0);}
+        if(kind.equals("rxn"))warning=tr("One isolated unlabeled carbon skeleton on each side of a horizontal arrow. No chemical label or reagent OCR.","Egy-egy jelöletlen szénváz a vízszintes reakciónyíl két oldalán. Nincs atomjel- vagy reagensfelismerés.");
         if(kind.equals("texink"))warning=tr("Select one complete formula. English handwriting model may download on first use. Fractions and simple indices are experimental; verify every symbol. No arbitrary equation recognition yet.","Egy teljes képletet jelölj ki. Az angol kézírásmodell első használatkor letöltődhet. A törtek és egyszerű indexek felismerése kísérleti; ellenőrizz minden jelet. Általános képletfelismerés még nincs.");
         if(kind.equals("xlsx"))warning=tr("Equal or unequal rectangular cells. Auto detection requires a tightly selected ruled table; ambiguous broken borders are rejected. Select handwriting language first. Review results.","Egyforma vagy eltérő méretű téglalap alakú cellák. Automatikus felismeréshez szorosan körülhatárolt, vonalazott táblázat szükséges; a bizonytalan határokat elutasítja. Válaszd ki előre a kézírás nyelvét. Ellenőrizd az eredményt.");
         if(kind.equals("tex"))warning=tr("Exports existing Samsung Formula LaTeX metadata, not arbitrary handwriting OCR.","A Samsung Formula objektumok meglévő LaTeX-adatait exportálja, nem általános képlet-OCR.");
@@ -705,7 +706,7 @@ public final class MainActivity extends Activity {
                         cal.put("manual",array);
                     }
                 }
-                if(kind.equals("mol"))cal.put("multipleBonds",multiple.isChecked());
+                if(kind.equals("mol")||kind.equals("rxn"))cal.put("multipleBonds",multiple.isChecked());
                 if(kind.equals("texink")){
                     String[] bb=bounds.getText().toString().split(",");if(bb.length!=4)throw new IllegalArgumentException();
                     org.json.JSONArray border=new org.json.JSONArray();for(String s:bb){double n=Double.parseDouble(s.trim());if(!Double.isFinite(n)||n<0||n>100)throw new IllegalArgumentException();border.put(n);}cal.put("bounds",border);
@@ -756,7 +757,7 @@ public final class MainActivity extends Activity {
         }
         review.setNegativeButton(android.R.string.cancel,null).setPositiveButton(tr("Export candidate","Jelölt exportálása"),(d,w)->{
                 destinationOpen=true;updateButtons();
-                startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).setType(kind.equals("csv")?"text/csv":kind.equals("mol")?"chemical/x-mdl-molfile":kind.equals("tsv")?"text/tab-separated-values":kind.equals("svg")?"image/svg+xml":kind.equals("tex")?"application/x-tex":kind.equals("xlsx")?"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet":kind.equals("txt")?"text/plain":"text/markdown")
+                startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).setType(kind.equals("csv")?"text/csv":kind.equals("mol")?"chemical/x-mdl-molfile":kind.equals("rxn")?"chemical/x-mdl-rxnfile":kind.equals("tsv")?"text/tab-separated-values":kind.equals("svg")?"image/svg+xml":kind.equals("tex")?"application/x-tex":kind.equals("xlsx")?"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet":kind.equals("txt")?"text/plain":"text/markdown")
                     .addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,"drawing-candidate."+kind),SAVE_ANALYSIS);
             }).show();
     }
@@ -1404,7 +1405,7 @@ public final class MainActivity extends Activity {
         }
 
         @JavascriptInterface public void analysisResult(String kind,String content,String summary) {
-            if (!(kind.equals("csv") || kind.equals("mol") || kind.equals("md") || kind.equals("tsv") || kind.equals("tex") || kind.equals("svg") || kind.equals("xlsx") || kind.equals("txt") || kind.equals("cards")) || content.length()>2000000) { content=""; summary="Invalid analysis output."; }
+            if (!(kind.equals("csv") || kind.equals("mol") || kind.equals("md") || kind.equals("tsv") || kind.equals("tex") || kind.equals("svg") || kind.equals("xlsx") || kind.equals("txt") || kind.equals("cards") || kind.equals("rxn")) || content.length()>2000000) { content=""; summary="Invalid analysis output."; }
             final String output=content, message=summary;
             runOnUiThread(() -> showAnalysis(kind,output,message));
         }
