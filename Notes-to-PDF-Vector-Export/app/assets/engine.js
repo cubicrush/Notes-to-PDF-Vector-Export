@@ -140,6 +140,7 @@ export async function start(bridge) {
             bridge.analysisResult('md',r.content,r.summary);
         }catch(error){bridge.analysisResult('md','',String(error));}
     };
+    globalThis.clearSemanticCache=async()=>{const {clearSemanticCache}=await import('./semantic-neural.js');clearSemanticCache();};
     globalThis.semanticSearch=async query=>{
         try{
             const pages=JSON.parse(bridge.semanticPages());

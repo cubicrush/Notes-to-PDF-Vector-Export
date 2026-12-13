@@ -12,6 +12,10 @@ const cases=[
  ['What compares a measurement to a target value?','Control'],
  ['How are components separated by vapor-liquid contact?','Desztilláció']
 ],results=[];
+if(process.env.SEMANTIC_CHALLENGE==='1'){
+ pages.push({title:'Anyagmérleg',page:19,text:'At steady state, total mass entering a process equals the mass leaving when no mass accumulates.'},{title:'Kinetikai illesztés',page:21,text:'The slope of a plot of ln(k) against reciprocal absolute temperature equals minus activation energy divided by the gas constant.'},{title:'Hőátadás',page:26,text:'A hőcserélőben a két közeg közötti hőmérséklet-különbség hajtja a hőátadást.'});
+ cases.push(['Mi történik az anyagfelhalmozódással stacionárius állapotban?','Anyagmérleg'],['How is activation energy calculated from the slope of an Arrhenius plot?','Kinetikai illesztés'],['What drives heat transfer between the two fluids in a heat exchanger?','Hőátadás']);
+}
 try{
  for(const [query,expected] of cases){
   const r=await rankSemantic(query,pages,async text=>(await model(text,{pooling:'mean',normalize:true})).data);

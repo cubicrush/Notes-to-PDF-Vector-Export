@@ -1478,6 +1478,7 @@ public final class MainActivity extends Activity {
             .setNegativeButton(android.R.string.cancel,null).setPositiveButton("OK",(d,w)->{
                 try {
                     NoteIndex.add(this,pdfName,recognizedText);
+                    if(ready&&engine!=null)engine.evaluateJavascript("globalThis.clearSemanticCache?.()",null);
                     status.setText(tr("Added to local search.","Hozzáadva a helyi keresőhöz."));
                 }catch(Exception ex){status.setText(tr("Index limit reached or invalid text.","Az index megtelt vagy a szöveg érvénytelen."));}
             }).show();
@@ -1491,7 +1492,7 @@ public final class MainActivity extends Activity {
         new AlertDialog.Builder(this).setTitle(tr("Search recognized notes","Keresés a felismert jegyzetekben")).setView(form)
             .setNegativeButton(android.R.string.cancel,null).setNeutralButton(tr("Clear index","Index törlése"),(d,w)->
                 new AlertDialog.Builder(this).setMessage(tr("Delete all locally indexed text?","Törlöd az összes helyi indexelt szöveget?"))
-                    .setNegativeButton(android.R.string.cancel,null).setPositiveButton("OK",(x,y)->NoteIndex.clear(this)).show())
+                    .setNegativeButton(android.R.string.cancel,null).setPositiveButton("OK",(x,y)->{NoteIndex.clear(this);if(ready&&engine!=null)engine.evaluateJavascript("globalThis.clearSemanticCache?.()",null);}).show())
             .setPositiveButton(tr("Search","Keresés"),(d,w)->{
                 String query=field.getText().toString();boolean mode=question.isChecked();busy=true;updateButtons();
                 if(assistant.isChecked()&&assistantModelAvailable()){cancelled=false;ConversionService.cancelRequested=false;cancellable=false;engine.evaluateJavascript("globalThis.localAssistant("+org.json.JSONObject.quote(query)+")",null);return;}
