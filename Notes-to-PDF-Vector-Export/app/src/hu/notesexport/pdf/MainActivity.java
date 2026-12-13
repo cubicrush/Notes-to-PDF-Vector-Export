@@ -80,6 +80,10 @@ public final class MainActivity extends Activity {
     private volatile File stagedPdf;
     private WebView engine;
     private LinearLayout root;
+    private final LinearLayout[] workspaces=new LinearLayout[5];
+    private final Button[] workspaceButtons=new Button[5];
+    private ScrollView workspaceScroll;
+    private int workspaceIndex;
     private TextView fileLabel;
     private TextView status;
     private Button choose;
@@ -166,20 +170,29 @@ public final class MainActivity extends Activity {
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(Color.rgb(243, 247, 242));
 
-        ScrollView scroll = new ScrollView(this);
-        root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
-        LinearLayout column = new LinearLayout(this);
-        column.setOrientation(LinearLayout.VERTICAL);
-        column.setPadding(dp(24), dp(28), dp(24), dp(28));
-        scroll.addView(column);
-        add(column, text("Notes to PDF", 36, INK, true), 0);
-        add(column, text("Samsung Notes → PDF", 17, GREEN, true), 6);
+        LinearLayout header=new LinearLayout(this);header.setOrientation(LinearLayout.VERTICAL);header.setPadding(dp(18),dp(12),dp(18),dp(6));
+        add(header,text("Notes to PDF",26,INK,true),0);add(header,text(tr("Convert · Understand · Study","Konvertálás · Feldolgozás · Tanulás"),14,GREEN,false),2);
+        add(root,header,0);
+        android.widget.HorizontalScrollView tabs=new android.widget.HorizontalScrollView(this);tabs.setHorizontalScrollBarEnabled(false);
+        LinearLayout nav=new LinearLayout(this);nav.setOrientation(LinearLayout.HORIZONTAL);nav.setPadding(dp(12),dp(4),dp(12),dp(6));tabs.addView(nav);
+        String[] names={tr("Convert","Konvertálás"),tr("Documents","Dokumentumok"),tr("Science","Tudomány"),tr("Study","Tanulás"),tr("Settings","Beállítások")};
+        for(int i=0;i<names.length;i++){final int index=i;Button b=button(names[i],false);b.setTextSize(13);b.setMinHeight(dp(44));b.setPadding(dp(12),dp(4),dp(12),dp(4));
+            LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(-2,-2);params.setMarginEnd(dp(6));nav.addView(b,params);b.setOnClickListener(v->selectWorkspace(index));workspaceButtons[i]=b;}
+        add(root,tabs,0);
+        workspaceScroll=new ScrollView(this);workspaceScroll.setFillViewport(true);
+        root.addView(workspaceScroll,new LinearLayout.LayoutParams(-1,0,1));
+        LinearLayout stack=new LinearLayout(this);stack.setOrientation(LinearLayout.VERTICAL);stack.setPadding(dp(18),dp(8),dp(18),dp(16));workspaceScroll.addView(stack);
+        for(int i=0;i<workspaces.length;i++){
+            LinearLayout panel=new LinearLayout(this);panel.setOrientation(LinearLayout.VERTICAL);panel.setVisibility(View.GONE);
+            stack.addView(panel,new LinearLayout.LayoutParams(-1,-2));workspaces[i]=panel;
+        }
+        LinearLayout column=workspaces[0];
 
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(dp(20), dp(20), dp(20), dp(20));
         card.setBackground(rounded(Color.WHITE, 22));
-        add(column, card, 26);
+        add(column, card, 4);
         add(card, text(tr("Samsung Notes file","Samsung Notes fájl"), 18, INK, true), 0);
         fileLabel = text(tr("Choose a .sdocx file, or share a note from Samsung Notes.","Válassz .sdocx fájlt, vagy ossz meg egy jegyzetet a Samsung Notes alkalmazásból."), 15, MUTED, false);
         add(card, fileLabel, 6);
@@ -224,25 +237,28 @@ public final class MainActivity extends Activity {
         add(card, save, 10);
         previewButton = button(tr("Preview PDF", "PDF előnézete"), false);
         previewButton.setOnClickListener(v -> previewPdf()); add(card, previewButton, 8);
+        column=workspaces[1];
+        add(column,text(tr("Document tools","Dokumentumeszközök"),21,INK,true),4);
         pngButton=button(tr("Export PDF page as PNG","PDF-oldal exportálása PNG-ként"),false);
-        pngButton.setOnClickListener(v->choosePng());add(card,pngButton,8);
+        pngButton.setOnClickListener(v->choosePng());add(column,pngButton,8);
         pptxButton=button(tr("Export PDF as PowerPoint","PDF exportálása PowerPointként"),false);
-        pptxButton.setOnClickListener(v->choosePptx());add(card,pptxButton,8);
+        pptxButton.setOnClickListener(v->choosePptx());add(column,pptxButton,8);
         textButton = button(tr("Export recognized text", "Felismert szöveg exportja"), false);
-        textButton.setOnClickListener(v -> chooseTextFormat()); add(card, textButton, 8);
+        textButton.setOnClickListener(v -> chooseTextFormat()); add(column, textButton, 8);
         indexButton = button(tr("Add recognized text to local search", "Felismert szöveg hozzáadása a helyi keresőhöz"), false);
-        indexButton.setOnClickListener(v -> indexText()); add(card, indexButton, 8);
+        indexButton.setOnClickListener(v -> indexText()); add(workspaces[3], indexButton, 8);
+        LinearLayout footer=new LinearLayout(this);footer.setOrientation(LinearLayout.VERTICAL);footer.setPadding(dp(18),dp(4),dp(18),dp(10));footer.setBackgroundColor(Color.WHITE);add(root,footer,0);
         cancelButton = button(tr("Cancel conversion", "Konvertálás megszakítása"), false);
-        cancelButton.setOnClickListener(v -> { cancelled = true; if(nativeAttached)NativeJobService.cancelRequested=true;else ConversionService.cancelRequested = true; status.setText(tr("Cancelling after current step…", "Megszakítás az aktuális lépés után…")); updateButtons(); }); add(card, cancelButton, 8);
+        cancelButton.setOnClickListener(v -> { cancelled = true; if(nativeAttached)NativeJobService.cancelRequested=true;else ConversionService.cancelRequested = true; status.setText(tr("Cancelling after current step…", "Megszakítás az aktuális lépés után…")); updateButtons(); }); add(footer, cancelButton, 4);
         progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         progress.setIndeterminate(true);
         progress.setIndeterminateTintList(ColorStateList.valueOf(GREEN));
-        add(card, progress, 8);
+        add(footer, progress, 2);
         status = text(tr("Loading PDF engine…","PDF-motor betöltése…"), 15, MUTED, false);
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        add(card, status, 12);
+        status.setMaxLines(5);add(footer, status, 4);
 
-        add(column,text(tr("Document tools","Dokumentumeszközök"),21,INK,true),20);
+        column=workspaces[1];
         mergeButton = button(tr("Merge existing PDFs", "Meglévő PDF-ek egyesítése"), false);
         mergeButton.setOnClickListener(v -> pickPdfs()); add(column, mergeButton, 12);
 
@@ -252,13 +268,18 @@ public final class MainActivity extends Activity {
             startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("application/pdf").addCategory(Intent.CATEGORY_OPENABLE),PICK_EDIT_PDF);
         });add(column,editPdfButton,8);
         ocrButton=button(tr("Image / PDF page OCR","Kép / PDF-oldal OCR"),false);ocrButton.setOnClickListener(v->chooseOcr());add(column,ocrButton,8);
-        add(column,text(tr("Scientific recognition","Tudományos felismerés"),21,INK,true),20);
+        column=workspaces[2];
+        add(column,text(tr("Scientific recognition","Tudományos felismerés"),21,INK,true),4);
+        add(column,text(tr("Select and unlock a source note in Convert before analyzing ink.","A tollvonások elemzése előtt válassz és oldj fel egy jegyzetet a Konvertálás fülön."),14,MUTED,false),6);
         analysisButton=button(tr("Formulas, tables, molecules, diagrams","Képletek, táblázatok, molekulák, ábrák"),false);analysisButton.setOnClickListener(v->chooseAnalysis());add(column,analysisButton,8);
-        add(column,text(tr("Library and study","Jegyzettár és tanulás"),21,INK,true),20);
+        column=workspaces[3];
+        add(column,text(tr("Library and study","Jegyzettár és tanulás"),21,INK,true),8);
         searchButton=button(tr("Search local note index","Keresés a helyi jegyzetindexben"),false);searchButton.setOnClickListener(v->searchIndex());add(column,searchButton,8);
         studyButton=button(tr("Study tools from recognized text","Tanulási segédletek a felismert szövegből"),false);
         studyButton.setOnClickListener(v->chooseStudy());add(column,studyButton,8);
 
+        column=workspaces[4];
+        add(column,text(tr("Settings and help","Beállítások és súgó"),21,INK,true),4);
         if (Build.VERSION.SDK_INT >= 33) {
             Button notifications = button(tr("Enable background progress notifications", "Háttérfolyamat-értesítések engedélyezése"), false);
             notifications.setOnClickListener(v -> requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 104)); add(column, notifications, 8);
@@ -288,7 +309,15 @@ public final class MainActivity extends Activity {
                 return insets;
             });
         }
-        setContentView(root);
+        setContentView(root);selectWorkspace(0);
+    }
+
+    private void selectWorkspace(int index){
+        if(index<0||index>=workspaces.length||workspaceScroll==null)return;workspaceIndex=index;
+        for(int i=0;i<workspaces.length;i++){
+            boolean active=i==index;workspaces[i].setVisibility(active?View.VISIBLE:View.GONE);workspaceButtons[i].setSelected(active);workspaceButtons[i].setTextColor(active?Color.WHITE:GREEN);workspaceButtons[i].setBackground(rounded(active?GREEN:Color.rgb(222,238,231),14));
+        }
+        workspaceScroll.scrollTo(0,0);
     }
 
     private void setupEngine() {
@@ -495,6 +524,7 @@ public final class MainActivity extends Activity {
         note = uri;
         pdfName = name.replaceFirst("(?i)\\.sdocx$", "") + ".pdf";
         fileLabel.setText(name);
+        selectWorkspace(0);
         vectorUnlocked = false;
         converted = false;
         generation++;
@@ -589,7 +619,7 @@ public final class MainActivity extends Activity {
         bridge.discard();stagedPdf=NativeJob.result(this);pdfName=NativeJob.name(this);
         renderedStatus=NativeJob.pages(this)+tr(" pages ready. Native background export."," oldal kész. Natív háttérexport.");
         nativeAttached=false;busy=false;cancellable=false;converted=true;vectorMode=true;cancelled=false;
-        save.setText(tr("Save vector PDF","Vektoros PDF mentése"));status.setText(renderedStatus);updateButtons();
+        save.setText(tr("Save vector PDF","Vektoros PDF mentése"));selectWorkspace(0);status.setText(renderedStatus);updateButtons();
     }
     private void startNativeFallback(){
         if(!ready||busy||!NativeJob.UNSUPPORTED.equals(NativeJob.state(this))||!NativeJob.completeInput(this))return;
@@ -629,7 +659,7 @@ public final class MainActivity extends Activity {
 
     private void conversionFinished() {
         if (isConversionCancelled()) { cancelFinished(); return; }
-        if (vectorMode) { converted = true; busy = false; cancellable = false; ConversionService.stop(this); save.setText(merging ? tr("Save processed PDF", "Feldolgozott PDF mentése") : tr("Save vector PDF", "Vektoros PDF mentése")); merging = false; mergeInputs = Collections.emptyList(); updateButtons(); status.setText(renderedStatus); return; }
+        if (vectorMode) { selectWorkspace(0);converted = true; busy = false; cancellable = false; ConversionService.stop(this); save.setText(merging ? tr("Save processed PDF", "Feldolgozott PDF mentése") : tr("Save vector PDF", "Vektoros PDF mentése")); merging = false; mergeInputs = Collections.emptyList(); updateButtons(); status.setText(renderedStatus); return; }
         File source = stagedPdf;
         int job = generation;
         status.setText(tr("Preparing image PDF…","Képes PDF előkészítése…"));
@@ -644,7 +674,7 @@ public final class MainActivity extends Activity {
                     if (isDestroyed() || job != generation) { result.delete(); return; }
                     if (isConversionCancelled()) { result.delete(); cancelFinished(); setupEngine(); return; }
                     source.delete(); stagedPdf = result; converted = true; busy = false; cancellable = false; ConversionService.stop(this);
-                    save.setText(tr("Save image PDF","Képes PDF mentése")); setupEngine(); updateButtons(); status.setText(renderedStatus);
+                    save.setText(tr("Save image PDF","Képes PDF mentése"));selectWorkspace(0); setupEngine(); updateButtons(); status.setText(renderedStatus);
                 });
             } catch (IOException | RuntimeException | OutOfMemoryError error) {
                 if (target != null) target.delete();
@@ -788,7 +818,7 @@ public final class MainActivity extends Activity {
                         for(int k=0;k<2;k++){org.json.JSONArray values=new org.json.JSONArray();for(String token:axes[k].split(",")){double n=Double.parseDouble(token.trim());if(!Double.isFinite(n)||n<0||n>100)throw new IllegalArgumentException();values.put(n);}cal.put(keys[k],values);}
                     }
                 }
-                dialog.dismiss();busy=true;analysisContent="";status.setText(tr("Analyzing drawing…","Rajz elemzése…"));updateButtons();
+                dialog.dismiss();busy=true;cancelled=false;ConversionService.cancelRequested=false;analysisContent="";status.setText(tr("Analyzing drawing…","Rajz elemzése…"));updateButtons();
                 engine.evaluateJavascript("globalThis.analyzeInk("+org.json.JSONObject.quote(kind)+","+p+","+cal+")",null);
             }catch(Exception e){page.setError(tr("Check page number and axis limits.","Ellenőrizd az oldalszámot és a tengelyhatárokat."));}
         }));dialog.show();
@@ -1229,6 +1259,9 @@ public final class MainActivity extends Activity {
             case "Inspecting pages": localized=tr(phase,"Oldalak vizsgálata");break;
             case "Recognizing handwriting": localized=tr(phase,"Kézírás felismerése");break;
             case "Recognizing table cells": localized=tr(phase,"Táblázatcellák felismerése");break;
+            case "Loading local formula model": localized=tr(phase,"Helyi képletmodell betöltése");break;
+            case "Recognizing formula": localized=tr(phase,"Képlet felismerése");break;
+            case "Semantic indexing": localized=tr(phase,"Szemantikus indexelés");break;
             case "Rendering PDF": localized=tr(phase,"PDF renderelése");break;
             case "Preparing render": localized=tr(phase,"Renderelés előkészítése");break;
             case "Writing PDF": localized=tr(phase,"PDF írása");break;
@@ -1443,7 +1476,7 @@ public final class MainActivity extends Activity {
                     .setNegativeButton(android.R.string.cancel,null).setPositiveButton("OK",(x,y)->NoteIndex.clear(this)).show())
             .setPositiveButton(tr("Search","Keresés"),(d,w)->{
                 String query=field.getText().toString();boolean mode=question.isChecked();busy=true;updateButtons();
-                if(semantic.isChecked()&&semanticModelAvailable()){cancelled=false;cancellable=false;engine.evaluateJavascript("globalThis.semanticSearch("+org.json.JSONObject.quote(query)+")",null);return;}
+                if(semantic.isChecked()&&semanticModelAvailable()){cancelled=false;ConversionService.cancelRequested=false;cancellable=false;engine.evaluateJavascript("globalThis.semanticSearch("+org.json.JSONObject.quote(query)+")",null);return;}
                 io.execute(()->{
                     String result;
                     try{result=NoteIndex.search(this,query,mode);}catch(Exception ex){result=null;}
@@ -1604,6 +1637,7 @@ public final class MainActivity extends Activity {
 
     @Override protected void onSaveInstanceState(Bundle state) {
         super.onSaveInstanceState(state);
+        state.putInt("workspace",workspaceIndex);
         state.putParcelable("selected_note", pendingNote != null ? pendingNote : note);
         state.putBoolean("unlocked", vectorUnlocked);
         state.putBoolean("vector_mode", vectorMode);
@@ -1627,6 +1661,7 @@ public final class MainActivity extends Activity {
         converted = true;
         pdfName = state.getString("name", pdfName);
         renderedStatus = state.getString("status", "");
+        selectWorkspace(state.getInt("workspace",0));
         fileLabel.setText(state.getString("label", "Note"));
         status.setText(renderedStatus);
     }
