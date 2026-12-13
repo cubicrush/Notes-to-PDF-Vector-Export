@@ -1,4 +1,4 @@
-import {bestSourceSpan} from './extractive-tools.js';
+import {bestSourceSpan,originalSourceSpan} from './extractive-tools.js';
 export const QA_MODEL='onnx-community/xlm-roberta-base-squad2-distilled-ONNX';
 export async function createSourceQA({pipeline,device}){
  const pipe=await pipeline('question-answering',QA_MODEL,{device,dtype:'q8',local_files_only:true});
@@ -13,7 +13,8 @@ export async function createSourceQA({pipeline,device}){
     const span=bestSourceSpan(ids,output.start_logits.data,output.end_logits.data);
     if(!span)return null;
     const answer=pipe.tokenizer.decode(ids.slice(span.a,span.b+1),{skip_special_tokens:true}).trim();
-    return context.includes(answer)?{answer,margin:span.margin}:null;
+    const original=originalSourceSpan(context,answer);
+    return original?{answer:original,margin:span.margin}:null;
    }finally{
     for(const tensor of Object.values(output))tensor?.dispose?.();
     for(const tensor of Object.values(inputs))tensor?.dispose?.();

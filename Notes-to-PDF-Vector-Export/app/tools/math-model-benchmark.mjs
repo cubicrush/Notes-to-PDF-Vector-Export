@@ -13,7 +13,9 @@ const items=JSON.parse(readFileSync(manifestPath,'utf8'));
 if(!Array.isArray(items)||!items.length||items.length>200)throw Error('Invalid manifest');
 const normalized=comparableLatex;
 const start=performance.now();
-const pipe=await pipeline('image-to-text','onnx-community/TexTeller3-ONNX',{device:'cpu',dtype:process.env.MATH_DTYPE==='fp32'?'fp32':'q8',local_files_only:true});
+const nougat=process.env.MATH_MODEL==='nougat';
+const modelId=nougat?'onnx-community/nougat-latex-base-ONNX':'onnx-community/TexTeller3-ONNX';
+const pipe=await pipeline('image-to-text',modelId,{device:'cpu',dtype:process.env.MATH_DTYPE==='fp32'?'fp32':'q8',local_files_only:true});
 const loadMs=performance.now()-start,results=[];
 try{
  for(const item of items){
@@ -21,11 +23,18 @@ try{
   const begin=performance.now();
   // Local image path only, no URI input.
   if(/^[a-z]+:/i.test(item.image))throw Error('Local images only');
-  const source=(await RawImage.read(resolve(dirname(manifestPath),item.image))).grayscale();
-  const crop=prepareFormulaImage(source.data,source.width,source.height);
-  const prediction=await pipe(new RawImage(crop,448,448,1),{max_new_tokens:128,do_sample:false,num_beams:3,no_repeat_ngram_size:8});
+  const source=await RawImage.read(resolve(dirname(manifestPath),item.image));
+  let input;
+  if(nougat){
+   // Let Nougat's own image processor apply the model-specific resize/pad.
+   input=source.rgb();
+  }else{
+   const gray=source.grayscale(),crop=prepareFormulaImage(gray.data,gray.width,gray.height);
+   input=new RawImage(crop,448,448,1);
+  }
+  const prediction=await pipe(input,{max_new_tokens:128,do_sample:false,num_beams:3,no_repeat_ngram_size:8,use_cache:!nougat});
   const actual=String(prediction[0]?.generated_text||'');
   results.push({image:item.image,expected:item.expected,actual,exact:checkLatexCandidate(actual).valid&&normalized(actual)===normalized(item.expected),ms:performance.now()-begin});
  }
 }finally{await pipe.dispose();}
-writeFileSync(reportPath,JSON.stringify({loadMs,peakRssKiB:process.resourceUsage().maxRSS,exact:results.filter(x=>x.exact).length,total:results.length,results},null,2));
+writeFileSync(reportPath,JSON.stringify({modelId,loadMs,peakRssKiB:process.resourceUsage().maxRSS,exact:results.filter(x=>x.exact).length,total:results.length,results},null,2));

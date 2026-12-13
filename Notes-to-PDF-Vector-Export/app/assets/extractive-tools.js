@@ -26,3 +26,25 @@ export async function answerFromSources(query,results,qa){
  const excerpts=results.slice(0,3).map((r,i)=>'['+(i+1)+'] '+r.title+(r.page?' · p. '+r.page:'')+'\n'+r.text).join('\n\n');
  return {best,content:(best?'# Extracted answer candidate\n\n'+best.answer+'\n\nSource: '+best.title+(best.page?' · p. '+best.page:''):'# No sufficiently supported answer found.')+'\n\n# Source excerpts\n\n'+excerpts};
 }
+
+// The tokenizer can normalize a superscript or a non-breaking space.
+// Locate a unique normalized span but always return the literal source bytes.
+// Never change case, signs, numbers, or invent a missing token.
+export function originalSourceSpan(source,decoded){
+ if(typeof source!=='string'||typeof decoded!=='string'||!decoded.trim()||source.length>420||decoded.length>300)return null;
+ decoded=decoded.trim();
+ if(source.includes(decoded))return decoded;
+ const normalize=s=>s.normalize('NFKC').replace(/\s+/g,' ').trim();
+ const target=normalize(decoded),hits=new Set();
+ if(!target)return null;
+ // Bounded 420-character source; compare only spans near the target length.
+ for(let a=0;a<source.length;a++){
+  if(/\s/.test(source[a]))continue;
+  for(let b=a+1;b<=Math.min(source.length,a+target.length+24);b++){
+   if(/\s/.test(source[b-1]))continue;
+   const candidate=source.slice(a,b);
+   if(normalize(candidate)===target)hits.add(candidate);
+  }
+ }
+ return hits.size===1?[...hits][0]:null;
+}

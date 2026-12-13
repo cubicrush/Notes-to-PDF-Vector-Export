@@ -15,6 +15,14 @@ for f in config.json generation_config.json preprocessor_config.json tokenizer.j
   curl --fail --location --retry 3 --connect-timeout 30 --max-time 600 "$BASE/$f" -o "$DEST/models/$MODEL/$f"
   test -s "$DEST/models/$MODEL/$f"
 done
+elif [[ "$MODE" == nougat ]]; then
+  MODEL="onnx-community/nougat-latex-base-ONNX"
+  REV="114e14f"
+  mkdir -p "$DEST/models/$MODEL/onnx"
+  for f in config.json generation_config.json preprocessor_config.json tokenizer.json tokenizer_config.json special_tokens_map.json README.md onnx/encoder_model_quantized.onnx onnx/decoder_model_quantized.onnx; do
+    curl --fail --location --retry 3 --connect-timeout 30 --max-time 600 "https://huggingface.co/$MODEL/resolve/$REV/$f" -o "$DEST/models/$MODEL/$f"
+    test -s "$DEST/models/$MODEL/$f"
+  done
 elif [[ "$MODE" == assistant ]]; then
   MODEL="onnx-community/Qwen2.5-0.5B-Instruct"
   REV="516c8d0"
@@ -36,7 +44,7 @@ elif [[ "$MODE" == semantic ]]; then
   MODEL="Xenova/paraphrase-multilingual-MiniLM-L12-v2"
   REV="2c4055b"
 else
-  echo "Expected math, math-fp32, assistant, extractive or semantic mode"; exit 1
+  echo "Expected math, math-fp32, nougat, assistant, extractive or semantic mode"; exit 1
 fi
 EMBED="Xenova/paraphrase-multilingual-MiniLM-L12-v2"
 EMBED_REV="2c4055b"
