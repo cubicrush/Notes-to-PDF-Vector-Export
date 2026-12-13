@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {prepareFormulaImage,comparableLatex,checkLatexCandidate} from '../assets/math-quality.js';
+import {prepareFormulaImage,comparableLatex,checkLatexCandidate,structuralLatex} from '../assets/math-quality.js';
 test('ink is cropped, scaled proportionately and padded in normalized mean',()=>{
  const pixels=new Uint8Array(100*100).fill(255);
  for(let y=45;y<55;y++)for(let x=30;x<70;x++)pixels[y*100+x]=0;
@@ -18,4 +18,12 @@ test('rejects broken and looping decodes, preserves valid fractions',()=>{
  assert.equal(checkLatexCandidate('\\frac{a}{b').valid,false);
  assert.equal(checkLatexCandidate('}x').valid,false);
  assert.equal(checkLatexCandidate('\\mathtt{x}'.repeat(20)).valid,false);
+});
+
+test('structural comparison preserves scripts, macro arguments and wrong symbols',()=>{
+ assert.equal(structuralLatex('E=m{c}^{2}'),structuralLatex('E=mc^{2}'));
+ assert.notEqual(structuralLatex('E=m{c}^{3}'),structuralLatex('E=mc^{2}'));
+ assert.notEqual(structuralLatex('x_{c}^{2}'),structuralLatex('xc^{2}'));
+ assert.equal(structuralLatex('\\mathrm{c}^{2}'),'\\mathrm{c}^{2}');
+ assert.notEqual(structuralLatex('x_{2}'),structuralLatex('x^{2}'));
 });

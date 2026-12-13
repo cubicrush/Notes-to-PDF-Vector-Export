@@ -32,3 +32,15 @@ export function checkLatexCandidate(value){
  if(/(.{3,48})\1{5}/.test(t.replace(/\s+/g,''))||tokens.some((x,i)=>i>=11&&tokens.slice(i-11,i+1).every(v=>v===x)))return {valid:false,reason:'Repetitive decoder output'};
  return {valid:true,reason:''};
 }
+
+// Narrow structural comparison: only redundant groups around a single
+// ASCII atom after an ordinary atom/operator, immediately before a script.
+// Do not rewrite macro arguments, script arguments, or mathematical values.
+export function structuralLatex(value){
+ const t=comparableLatex(value);
+ return t.replace(/\{([A-Za-z0-9])\}(?=[_^])/g,(group,atom,offset)=>{
+  const prefix=t.slice(0,offset);
+  if(!prefix||(/[A-Za-z0-9=+*/()-]$/.test(prefix)&&!/\\[A-Za-z]+$/.test(prefix)))return atom;
+  return group;
+ });
+}

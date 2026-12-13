@@ -61,6 +61,11 @@ for f in config.json tokenizer.json tokenizer_config.json special_tokens_map.jso
 done
 cp node_modules/@huggingface/transformers/dist/transformers.web.min.js "$DEST/"
 cp node_modules/@huggingface/transformers/dist/ort-wasm-simd-threaded.jsep.{mjs,wasm} "$DEST/"
+if [[ "$MODE" == texteller-direct ]]; then
+  mkdir -p "$DEST/ort-direct"
+  cp node_modules/onnxruntime-web/dist/ort.wasm.min.mjs "$DEST/"
+  cp node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.{mjs,wasm} "$DEST/ort-direct/"
+fi
 cp node_modules/@huggingface/transformers/LICENSE "$DEST/TRANSFORMERS-LICENSE.txt"
 for f in LICENSE LICENSE.txt ThirdPartyNotices.txt; do
   if [[ -f "node_modules/onnxruntime-web/$f" ]]; then cp "node_modules/onnxruntime-web/$f" "$DEST/ORT-$f"; fi

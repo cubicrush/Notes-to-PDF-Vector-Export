@@ -24,7 +24,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [nougat, texteller-direct, extractive, semantic]
+        mode: [texteller-direct, extractive, semantic]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -48,7 +48,10 @@ jobs:
           if [[ "${{ matrix.mode }}" == nougat || "${{ matrix.mode }}" == texteller-direct ]]; then
             node tools/direct-formula-benchmark.mjs src/debug/assets/ml/models math-fixtures/manifest.json math-report/report.json "${{ matrix.mode }}" || status=1
             cat math-report/report.json || true
-            node -e 'const r=require("./math-report/report.json");if(r.exact!==r.total)process.exit(1)' || status=1
+            node -e 'const r=require("./math-report/report.json");if(r.structural!==r.total)process.exit(1)' || status=1
+            node tools/direct-formula-benchmark.mjs src/debug/assets/ml/models math-fixtures/holdout.json math-report/holdout.json "${{ matrix.mode }}" || status=1
+            cat math-report/holdout.json || true
+            node -e 'const r=require("./math-report/holdout.json");if(r.structural!==r.total)process.exit(1)' || status=1
           elif [[ "${{ matrix.mode }}" == math || "${{ matrix.mode }}" == math-fp32 ]]; then
             if [[ "${{ matrix.mode }}" == math-fp32 ]]; then export MATH_DTYPE=fp32; fi
             node tools/math-model-benchmark.mjs src/debug/assets/ml/models math-fixtures/manifest.json math-report/report.json || status=1

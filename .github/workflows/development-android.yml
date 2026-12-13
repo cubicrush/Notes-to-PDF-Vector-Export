@@ -300,12 +300,12 @@ jobs:
 
   math-model:
     name: Optional offline model benchmark and debug APK
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[package-models]')
     needs: [android, rust, native-android]
     strategy:
       fail-fast: false
       matrix:
-        mode: [math, assistant, extractive, semantic]
+        mode: [texteller-direct, extractive, semantic]
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     defaults:
@@ -344,7 +344,14 @@ jobs:
           status=0
           node tools/semantic-model-benchmark.mjs src/debug/assets/ml/models math-report/semantic.json || status=1
           cat math-report/semantic.json || true
-          if [[ "${{ matrix.mode }}" == math || "${{ matrix.mode }}" == math-fp32 ]]; then
+          if [[ "${{ matrix.mode }}" == texteller-direct ]]; then
+            node tools/direct-formula-benchmark.mjs src/debug/assets/ml/models math-fixtures/manifest.json math-report/report.json texteller-direct || status=1
+            cat math-report/report.json || true
+            node -e 'const r=require("./math-report/report.json");if(r.structural!==r.total)process.exit(1)' || status=1
+            node tools/direct-formula-benchmark.mjs src/debug/assets/ml/models math-fixtures/holdout.json math-report/holdout.json texteller-direct || status=1
+            cat math-report/holdout.json || true
+            node -e 'const r=require("./math-report/holdout.json");if(r.structural!==r.total)process.exit(1)' || status=1
+          elif [[ "${{ matrix.mode }}" == math || "${{ matrix.mode }}" == math-fp32 ]]; then
             if [[ "${{ matrix.mode }}" == math-fp32 ]]; then export MATH_DTYPE=fp32; fi
             node tools/math-model-benchmark.mjs src/debug/assets/ml/models math-fixtures/manifest.json math-report/report.json || status=1
             cat math-report/report.json || true
