@@ -4,8 +4,9 @@ import java.util.ArrayList;
 import java.util.Locale;
 
 final class NoteSearch {
+    private static final java.util.regex.Pattern MARKS=java.util.regex.Pattern.compile("\\p{M}+");
     private static String fold(String value){
-        return Normalizer.normalize(value,Normalizer.Form.NFD).toLowerCase(Locale.ROOT).replaceAll("\\p{M}+","");
+        return MARKS.matcher(Normalizer.normalize(value,Normalizer.Form.NFD).toLowerCase(Locale.ROOT)).replaceAll("");
     }
     static final class Match {
         final double score;final String excerpt;
@@ -32,6 +33,27 @@ final class NoteSearch {
         String sample=focus==null?text.substring(0,Math.min(text.length(),150)):excerpt(text,focus);
         if(sample==null)sample=text.substring(0,Math.min(text.length(),150));
         return new Match(score,sample);
+    }
+    // Extractive question retrieval, not a semantic embedding model. Ignore
+    // common interrogative words; rank source passages by matched term coverage.
+    static Match questionRank(String title,String text,String query){
+        if(query==null||query.length()>300)return null;
+        java.util.Set<String> stop=new java.util.HashSet<>(java.util.Arrays.asList(
+            "mi","mit","milyen","melyik","hogyan","miert","mennyi","az","a","egy","es","van","is","what","which","why","how","the","of","a","an","and","is","are","does","do","to","in"));
+        java.util.LinkedHashSet<String> terms=new java.util.LinkedHashSet<>();
+        for(String word:fold(query).split("[^\\p{L}\\p{N}]+"))if(word.length()>=2&&!stop.contains(word))terms.add(word);
+        if(terms.isEmpty()||terms.size()>20)return null;
+        String body=fold(text),name=fold(title),focus=null;double score=0;int matched=0;
+        for(String term:terms){
+            boolean hit=body.contains(term);
+            if(!hit&&!name.contains(term))continue;
+            matched++;score+=hit?2:1;
+            if(hit&&(focus==null||term.length()>focus.length()))focus=term;
+        }
+        if(focus==null||matched<Math.max(1,(terms.size()+1)/2))return null;
+        score+=4.0*matched/terms.size();
+        String passage=excerpt(text,focus);
+        return passage==null?null:new Match(score,passage);
     }
     static String excerpt(String text,String query){
         String needle=fold(query.trim());

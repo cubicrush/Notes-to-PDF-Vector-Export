@@ -46,7 +46,7 @@ public final class MainActivity extends Activity {
             "Support emails and their attachments are deleted one month after the support case is closed.";
     private static final int PICK_NOTE = 100;
     private static final int SAVE_PDF = 101;
-    private static final int PICK_PDFS = 102, SAVE_TEXT = 103, SAVE_ANALYSIS = 105, PICK_EDIT_PDF = 106, SAVE_PNG = 107, PICK_OCR_IMAGE = 108, SAVE_PPTX = 109;
+    private static final int PICK_PDFS = 102, SAVE_TEXT = 103, SAVE_ANALYSIS = 105, PICK_EDIT_PDF = 106, SAVE_PNG = 107, PICK_OCR_IMAGE = 108, SAVE_PPTX = 109, PICK_STUDY_TSV = 110;
     private static final String HOST = "notes-export.invalid";
     private static final String ORIGIN = "https://" + HOST;
     private static final int GREEN = Color.rgb(23, 77, 68);
@@ -242,21 +242,23 @@ public final class MainActivity extends Activity {
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         add(card, status, 12);
 
+        add(column,text(tr("Document tools","Dokumentumeszközök"),21,INK,true),20);
         mergeButton = button(tr("Merge existing PDFs", "Meglévő PDF-ek egyesítése"), false);
         mergeButton.setOnClickListener(v -> pickPdfs()); add(column, mergeButton, 12);
-        searchButton = button(tr("Search local note index", "Keresés a helyi jegyzetindexben"), false);
-        searchButton.setOnClickListener(v -> searchIndex()); add(column, searchButton, 8);
-        analysisButton = button(tr("Experimental chart / carbon skeleton tools", "Kísérleti diagram- és szénvázfelismerés"), false);
-        analysisButton.setOnClickListener(v -> chooseAnalysis()); add(column, analysisButton, 8);
+
         editPdfButton=button(tr("Edit PDF pages","PDF-oldalak szerkesztése"),false);
         editPdfButton.setOnClickListener(v->{
             destinationOpen=true;updateButtons();
             startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("application/pdf").addCategory(Intent.CATEGORY_OPENABLE),PICK_EDIT_PDF);
         });add(column,editPdfButton,8);
+        ocrButton=button(tr("Image / PDF page OCR","Kép / PDF-oldal OCR"),false);ocrButton.setOnClickListener(v->chooseOcr());add(column,ocrButton,8);
+        add(column,text(tr("Scientific recognition","Tudományos felismerés"),21,INK,true),20);
+        analysisButton=button(tr("Formulas, tables, molecules, diagrams","Képletek, táblázatok, molekulák, ábrák"),false);analysisButton.setOnClickListener(v->chooseAnalysis());add(column,analysisButton,8);
+        add(column,text(tr("Library and study","Jegyzettár és tanulás"),21,INK,true),20);
+        searchButton=button(tr("Search local note index","Keresés a helyi jegyzetindexben"),false);searchButton.setOnClickListener(v->searchIndex());add(column,searchButton,8);
         studyButton=button(tr("Study tools from recognized text","Tanulási segédletek a felismert szövegből"),false);
         studyButton.setOnClickListener(v->chooseStudy());add(column,studyButton,8);
-        ocrButton=button(tr("Image / PDF page OCR","Kép / PDF-oldal OCR"),false);
-        ocrButton.setOnClickListener(v->chooseOcr());add(column,ocrButton,8);
+
         if (Build.VERSION.SDK_INT >= 33) {
             Button notifications = button(tr("Enable background progress notifications", "Háttérfolyamat-értesítések engedélyezése"), false);
             notifications.setOnClickListener(v -> requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 104)); add(column, notifications, 8);
@@ -429,7 +431,7 @@ public final class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
-        if (request == SAVE_PDF || request == SAVE_TEXT || request == PICK_PDFS || request == SAVE_ANALYSIS || request == PICK_EDIT_PDF || request == SAVE_PNG || request == PICK_OCR_IMAGE || request == SAVE_PPTX) { destinationOpen = false; updateButtons(); }
+        if (request == SAVE_PDF || request == SAVE_TEXT || request == PICK_PDFS || request == SAVE_ANALYSIS || request == PICK_EDIT_PDF || request == SAVE_PNG || request == PICK_OCR_IMAGE || request == SAVE_PPTX || request == PICK_STUDY_TSV) { destinationOpen = false; updateButtons(); }
         if (result != RESULT_OK || data == null) return;
         if (request == PICK_PDFS) { startMerge(data); return; }
         if (data.getData() == null) return;
@@ -439,6 +441,7 @@ public final class MainActivity extends Activity {
         if (request == SAVE_PNG) { writePng(data.getData()); return; }
         if (request == PICK_OCR_IMAGE) { runOcr(data.getData(),0); return; }
         if (request == SAVE_PPTX) { writePptx(data.getData()); return; }
+        if (request == PICK_STUDY_TSV) { importStudyTsv(data.getData()); return; }
         if (request == PICK_NOTE) {
             if (ready) openNote(data.getData());
             else pendingNote = data.getData();
@@ -809,13 +812,14 @@ public final class MainActivity extends Activity {
     private void chooseStudy(){
         if(!ready||busy)return;
         final boolean hasText=!recognizedText.equals("[]");
-        String[] items=hasText?new String[]{tr("Review due cards","Esedékes kártyák ismétlése"),tr("Browse / edit local cards","Helyi kártyák böngészése / szerkesztése"),tr("Create cards from recognized text","Kártyák készítése felismert szövegből"),tr("Extractive overview (Markdown)","Kivonatos áttekintés (Markdown)"),tr("Export local deck (Anki TSV)","Helyi pakli exportálása (Anki TSV)"),tr("Clear local deck","Helyi pakli törlése"),tr("Study statistics","Tanulási statisztikák"),tr("Practice exam","Gyakorlóteszt")}:
-            new String[]{tr("Review due cards","Esedékes kártyák ismétlése"),tr("Browse / edit local cards","Helyi kártyák böngészése / szerkesztése"),tr("Export local deck (Anki TSV)","Helyi pakli exportálása (Anki TSV)"),tr("Clear local deck","Helyi pakli törlése"),tr("Study statistics","Tanulási statisztikák"),tr("Practice exam","Gyakorlóteszt")};
+        String[] items=hasText?new String[]{tr("Review due cards","Esedékes kártyák ismétlése"),tr("Browse / edit local cards","Helyi kártyák böngészése / szerkesztése"),tr("Create cards from recognized text","Kártyák készítése felismert szövegből"),tr("Extractive overview (Markdown)","Kivonatos áttekintés (Markdown)"),tr("Export local deck (Anki TSV)","Helyi pakli exportálása (Anki TSV)"),tr("Clear local deck","Helyi pakli törlése"),tr("Study statistics","Tanulási statisztikák"),tr("Practice exam","Gyakorlóteszt"),tr("Import plain Anki TSV","Egyszerű Anki TSV importálása")}:
+            new String[]{tr("Review due cards","Esedékes kártyák ismétlése"),tr("Browse / edit local cards","Helyi kártyák böngészése / szerkesztése"),tr("Export local deck (Anki TSV)","Helyi pakli exportálása (Anki TSV)"),tr("Clear local deck","Helyi pakli törlése"),tr("Study statistics","Tanulási statisztikák"),tr("Practice exam","Gyakorlóteszt"),tr("Import plain Anki TSV","Egyszerű Anki TSV importálása")};
         new AlertDialog.Builder(this).setTitle(tr("Local study tools","Helyi tanulási segédletek"))
             .setItems(items,(d,w)->{
                 if(w==0){chooseStudySubject(true);return;}
                 if(w==1){chooseStudySubject(false);return;}
                 if(w==(hasText?4:2)){exportCards();return;}
+                if(w==(hasText?8:6)){destinationOpen=true;updateButtons();startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE),PICK_STUDY_TSV);return;}
                 if(w==(hasText?7:5)){chooseExam();return;}
                 if(w==(hasText?6:4)){showStudyStats();return;}
                 if(w==(hasText?5:3)){
@@ -847,6 +851,35 @@ public final class MainActivity extends Activity {
                     }catch(Exception ex){status.setText(tr("Deck limit or invalid cards.","Paklikorlát vagy érvénytelen kártyák."));}
                 }).show();
         }catch(Exception ex){status.setText(tr("Invalid card candidates.","Érvénytelen kártyajelöltek."));}
+    }
+    private void importStudyTsv(Uri uri){
+        busy=true;updateButtons();
+        io.execute(()->{
+            try(InputStream in=getContentResolver().openInputStream(uri)){
+                if(in==null)throw new IOException("Missing file");
+                // Limit raw bytes before decoding any long lines.
+                java.io.ByteArrayOutputStream data=new java.io.ByteArrayOutputStream();byte[] buffer=new byte[8192];int count;
+                while((count=in.read(buffer))!=-1){if(data.size()+count>1000000)throw new IOException("Import too large");data.write(buffer,0,count);}
+                String text=java.nio.charset.StandardCharsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(data.toByteArray())).toString();
+                java.util.List<String[]> rows=StudyTsv.parse(new java.io.StringReader(text));
+                if(rows.size()>100)throw new IOException("Import at most 100 cards at once");
+                org.json.JSONArray candidates=new org.json.JSONArray();
+                for(String[] pair:rows)candidates.put(new org.json.JSONObject().put("front",pair[0]).put("back",pair[1]).put("page",0));
+                runOnUiThread(()->{
+                    if(isDestroyed())return;busy=false;updateButtons();
+                    showImportedCards(candidates);
+                });
+            }catch(Exception ex){runOnUiThread(()->{if(!isDestroyed()){busy=false;updateButtons();status.setText(tr("TSV import failed. Use plain UTF-8, two columns, maximum 100 cards.","TSV-import sikertelen. Egyszerű UTF-8, két oszlop, legfeljebb 100 kártya."));}});}
+        });
+    }
+    private void showImportedCards(org.json.JSONArray cards){
+        String[] labels=new String[cards.length()];boolean[] chosen=new boolean[cards.length()];java.util.Arrays.fill(chosen,true);
+        for(int i=0;i<cards.length();i++){org.json.JSONObject c=cards.optJSONObject(i);labels[i]=c.optString("front")+"\n"+c.optString("back");}
+        new AlertDialog.Builder(this).setTitle(tr("Review imported cards","Importált kártyák ellenőrzése")).setMultiChoiceItems(labels,chosen,(d,w,b)->chosen[w]=b)
+            .setNegativeButton(android.R.string.cancel,null).setPositiveButton(tr("Store selected","Kiválasztottak mentése"),(d,w)->{
+                try{int n=StudyDeck.add(this,"TSV import",cards,chosen,studySubject==null?"":studySubject);status.setText(n+tr(" cards imported."," kártya importálva."));}
+                catch(Exception ex){status.setText(tr("Import failed or deck full.","Import sikertelen vagy a pakli megtelt."));}
+            }).show();
     }
     private void chooseExam(){
         try{
@@ -1212,15 +1245,24 @@ public final class MainActivity extends Activity {
     }
     private void searchIndex() {
         android.widget.EditText field=new android.widget.EditText(this);field.setSingleLine(true);
-        new AlertDialog.Builder(this).setTitle(tr("Search recognized notes","Keresés a felismert jegyzetekben")).setView(field)
+        android.widget.CheckBox question=new android.widget.CheckBox(this);question.setText(tr("Question mode: source excerpts (not an AI answer)","Kérdésmód: forrásrészletek (nem AI-válasz)"));
+        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);form.setPadding(dp(16),dp(8),dp(16),dp(8));add(form,field,0);add(form,question,4);
+        new AlertDialog.Builder(this).setTitle(tr("Search recognized notes","Keresés a felismert jegyzetekben")).setView(form)
             .setNegativeButton(android.R.string.cancel,null).setNeutralButton(tr("Clear index","Index törlése"),(d,w)->
                 new AlertDialog.Builder(this).setMessage(tr("Delete all locally indexed text?","Törlöd az összes helyi indexelt szöveget?"))
                     .setNegativeButton(android.R.string.cancel,null).setPositiveButton("OK",(x,y)->NoteIndex.clear(this)).show())
             .setPositiveButton(tr("Search","Keresés"),(d,w)->{
-                try{
-                    String matches=NoteIndex.search(this,field.getText().toString());
-                    new AlertDialog.Builder(this).setTitle(tr("Search results","Találatok")).setMessage(matches.isEmpty()?tr("No matches.","Nincs találat."):matches).setPositiveButton("OK",null).show();
-                }catch(Exception ex){status.setText(tr("Search failed.","A keresés sikertelen."));}
+                String query=field.getText().toString();boolean mode=question.isChecked();busy=true;updateButtons();
+                io.execute(()->{
+                    String result;
+                    try{result=NoteIndex.search(this,query,mode);}catch(Exception ex){result=null;}
+                    final String matches=result;runOnUiThread(()->{
+                        if(isDestroyed())return;busy=false;updateButtons();
+                        if(matches==null){status.setText(tr("Search failed.","A keresés sikertelen."));return;}
+                        new AlertDialog.Builder(this).setTitle(mode?tr("Relevant source excerpts","Releváns forrásrészletek"):tr("Search results","Találatok"))
+                            .setMessage(matches.isEmpty()?tr("No matches.","Nincs találat."):matches).setPositiveButton("OK",null).show();
+                    });
+                });
             }).show();
     }
 
@@ -1229,19 +1271,19 @@ public final class MainActivity extends Activity {
         ageDialogOpen = true;
         if (ads != null) ads.close(); // Discard in-flight/cached ads before changing profile.
         updateButtons();
-        String[] choices = {"Under 13", "13–15", "16–17", "18 or older"};
+        String[] choices = {tr("Under 13","13 év alatt"),"13–15","16–17",tr("18 or older","18 éves vagy idősebb")};
         final int[] selected = {AgePolicy.UNKNOWN};
         AlertDialog dialog = new AlertDialog.Builder(this)
-            .setTitle("Choose your age group")
+            .setTitle(tr("Choose your age group","Korcsoport kiválasztása"))
             .setSingleChoiceItems(choices, -1, (d, which) -> {
                 selected[0] = which;
                 ((AlertDialog) d).getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);
             })
-            .setPositiveButton("Continue", (d, which) -> applyAgeGroup(selected[0]))
-            .setNegativeButton("Skip ads", (d, which) -> applyAgeGroup(AgePolicy.UNKNOWN))
+            .setPositiveButton(tr("Continue","Folytatás"), (d, which) -> applyAgeGroup(selected[0]))
+            .setNegativeButton(tr("Skip ads","Hirdetések kihagyása"), (d, which) -> applyAgeGroup(AgePolicy.UNKNOWN))
             .setOnCancelListener(d -> applyAgeGroup(AgePolicy.UNKNOWN))
             .create();
-        TextView explanation = text("Choose your age group\n\nUsed for age-appropriate advertising. Only the age group is stored on this device, not your date of birth. You can skip this and use free image export.", 15, MUTED, false);
+        TextView explanation = text(tr("Choose your age group\n\nUsed for age-appropriate advertising. Only the age group is stored on this device, not your date of birth. You can skip this and use free image export.","Korcsoport kiválasztása\n\nA korosztálynak megfelelő hirdetésekhez szükséges. Csak a korcsoportot tároljuk az eszközön, nem a születési dátumot. Kihagyható; az ingyenes képes export továbbra is használható."), 15, MUTED, false);
         explanation.setPadding(dp(24), dp(12), dp(24), dp(12));
         dialog.setCustomTitle(explanation);
         dialog.setOnShowListener(d -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false));
