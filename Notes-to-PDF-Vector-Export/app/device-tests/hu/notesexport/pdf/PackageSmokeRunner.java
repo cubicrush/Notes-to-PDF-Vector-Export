@@ -12,7 +12,8 @@ import java.util.zip.*;
 
 // Standalone Android instrumentation; no user files or network required.
 public final class PackageSmokeRunner extends Instrumentation {
-    @Override public void onCreate(Bundle args){super.onCreate(args);start();}
+    private String modelMode="";
+    @Override public void onCreate(Bundle args){super.onCreate(args);modelMode=args==null?"":args.getString("model","");start();}
     private static void require(boolean value,String what){if(!value)throw new AssertionError(what);}
     private static byte[] read(ZipFile zip,String name,int limit)throws IOException{
         ZipEntry entry=zip.getEntry(name);if(entry==null)throw new IOException("Missing "+name);
@@ -106,9 +107,78 @@ public final class PackageSmokeRunner extends Instrumentation {
             File[] files=dir.listFiles();if(files!=null)for(File file:files)file.delete();dir.delete();
         }
     }
+    private Object field(MainActivity activity,String name)throws Exception{
+        java.lang.reflect.Field f=MainActivity.class.getDeclaredField(name);f.setAccessible(true);return f.get(activity);
+    }
+    private String evaluate(android.webkit.WebView web,String script)throws Exception{
+        java.util.concurrent.CountDownLatch latch=new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.atomic.AtomicReference<String> result=new java.util.concurrent.atomic.AtomicReference<>();
+        runOnMainSync(()->web.evaluateJavascript(script,value->{result.set(value);latch.countDown();}));
+        require(latch.await(20,java.util.concurrent.TimeUnit.SECONDS),"WebView callback");
+        return result.get();
+    }
+    private void runModelSmoke(String mode)throws Exception{
+        require(java.util.Arrays.asList("semantic","extractive","texteller-direct").contains(mode),"known model mode");
+        android.content.Intent intent=new android.content.Intent(getTargetContext(),MainActivity.class).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+        MainActivity activity=(MainActivity)startActivitySync(intent);
+        try{
+            android.webkit.WebView web=null;
+            long deadline=android.os.SystemClock.elapsedRealtime()+45000;
+            while(android.os.SystemClock.elapsedRealtime()<deadline){
+                java.util.concurrent.atomic.AtomicReference<android.webkit.WebView> current=new java.util.concurrent.atomic.AtomicReference<>();
+                runOnMainSync(()->{try{if((Boolean)field(activity,"ready"))current.set((android.webkit.WebView)field(activity,"engine"));}catch(Exception e){throw new RuntimeException(e);}});
+                web=current.get();if(web!=null)break;Thread.sleep(250);
+            }
+            require(web!=null,"real app engine ready");
+            // Exercise the existing application's navigation, not a mock UI.
+            runOnMainSync(()->{
+                try{
+                    android.widget.Button[] tabs=(android.widget.Button[])field(activity,"workspaceButtons");
+                    android.widget.LinearLayout[] panels=(android.widget.LinearLayout[])field(activity,"workspaces");
+                    require(tabs.length==5&&panels.length==5,"five workspaces");
+                    for(int i=0;i<tabs.length;i++){
+                        tabs[i].performClick();
+                        for(int j=0;j<panels.length;j++)require(panels[j].getVisibility()==(j==i?android.view.View.VISIBLE:android.view.View.GONE),"workspace visibility");
+                    }
+                    tabs[0].performClick();
+                }catch(Exception e){throw new RuntimeException(e);}
+            });
+            String js;
+            if("texteller-direct".equals(mode)){
+                js="(async()=>{const {recognizeNeuralFormula}=await import('/math-neural.js');const {structuralLatex}=await import('/math-quality.js');"+
+                   "const c=document.createElement('canvas');c.width=c.height=448;const x=c.getContext('2d');x.fillStyle='white';x.fillRect(0,0,448,448);x.strokeStyle='black';x.lineWidth=5;"+
+                   "for(const p of [[[220,150],[233,139],[233,182]],[[183,202],[267,202]],[[212,223],[221,214],[235,215],[242,224],[239,234],[212,258],[244,258]]]){x.beginPath();x.moveTo(...p[0]);for(const q of p.slice(1))x.lineTo(...q);x.stroke();}"+
+                   "const rgba=x.getImageData(0,0,448,448).data,gray=new Uint8ClampedArray(448*448);for(let i=0;i<gray.length;i++)gray[i]=rgba[4*i];"+
+                   "const r=await recognizeNeuralFormula(gray);return {ok:structuralLatex(r.content)==='\\\\frac{1}{2}',answer:r.content};})()";
+            }else if("extractive".equals(mode)){
+                js="(async()=>{const {answerLocalQuestion}=await import('/assistant-neural.js');const p=[{title:'Synthetic kinetics',page:2,text:'The measured apparent activation energy was 60 kJ/mol.'}];"+
+                   "const r=await answerLocalQuestion('What is the measured activation energy?',p,()=>{},()=>false);return {ok:r.content.includes('60 kJ/mol')&&r.content.includes('Source: Synthetic kinetics')&&r.content.startsWith('# Extracted answer candidate'),answer:r.content};})()";
+            }else{
+                js="(async()=>{const {retrieveLocalSemantics}=await import('/semantic-neural.js');const p=[{title:'Kinetika',page:3,text:'Higher temperature usually increases chemical reaction rates.'},{title:'Logistics',page:8,text:'A warehouse stores finished products and manages shipments.'}];"+
+                   "const r=await retrieveLocalSemantics('Hogyan befolyásolja a hőmérséklet a kémiai reakció sebességét?',p,()=>{},()=>false);return {ok:r.results[0]?.title==='Kinetika',answer:r.results[0]?.title};})()";
+            }
+            evaluate(web,"globalThis.__deviceModelSmoke=null;"+js+".then(r=>globalThis.__deviceModelSmoke=r).catch(e=>globalThis.__deviceModelSmoke={ok:false,error:String(e)});void 0");
+            deadline=android.os.SystemClock.elapsedRealtime()+360000;
+            while(android.os.SystemClock.elapsedRealtime()<deadline){
+                String raw=evaluate(web,"JSON.stringify(globalThis.__deviceModelSmoke||null)");
+                Object decoded=new JSONTokener(raw).nextValue();
+                if(decoded instanceof String&&!"null".equals(decoded)){
+                    JSONObject r=new JSONObject((String)decoded);
+                    require(r.optBoolean("ok"),"WebView inference: "+r);
+                    android.util.Log.i("NotesModelSmoke",r.toString());return;
+                }
+                Thread.sleep(1000);
+            }
+            throw new AssertionError("WebView inference timeout");
+        }finally{runOnMainSync(activity::finish);}
+    }
     @Override public void onStart(){
         Bundle result=new Bundle();
-        try{runSmoke();runNativeSmoke();result.putString("stream","\nAPKG_DEVICE_SMOKE=PASS\nNATIVE_DEVICE_SMOKE=PASS\n");finish(Activity.RESULT_OK,result);}
+        try{
+            if(!modelMode.isEmpty()){runModelSmoke(modelMode);result.putString("stream","\nMODEL_WEBVIEW_SMOKE=PASS:"+modelMode+"\n");}
+            else{runSmoke();runNativeSmoke();result.putString("stream","\nAPKG_DEVICE_SMOKE=PASS\nNATIVE_DEVICE_SMOKE=PASS\n");}
+            finish(Activity.RESULT_OK,result);
+        }
         catch(Throwable ex){result.putString("stream","\nDEVICE_SMOKE=FAIL\n"+android.util.Log.getStackTraceString(ex));finish(Activity.RESULT_CANCELED,result);}
     }
 }

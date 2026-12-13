@@ -376,9 +376,22 @@ jobs:
           NOTES_CI_MAVEN_MIRROR: '1'
         run: |
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0"
-          bash gradlew --no-daemon :app:assembleDebug
+          bash gradlew --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest
           unzip -Z1 app/build/outputs/apk/debug/app-debug.apk | grep -Fx 'assets/ml/models/Xenova/paraphrase-multilingual-MiniLM-L12-v2/onnx/model_quantized.onnx'
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify app/build/outputs/apk/debug/app-debug.apk
+      - name: Run actual model in Android WebView with network disabled
+        run: |
+          bash app/tools/model-device-smoke.sh app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk ${{ matrix.mode }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: model-webview-smoke-${{ matrix.mode }}
+          path: |
+            /tmp/device-smoke.log
+            /tmp/notes-emulator.log
+            /tmp/model-device-memory.log
+          if-no-files-found: ignore
+          retention-days: 14
       - uses: actions/upload-artifact@v4
         with:
           name: notes-to-pdf-neural-${{ matrix.mode }}-debug-apk
