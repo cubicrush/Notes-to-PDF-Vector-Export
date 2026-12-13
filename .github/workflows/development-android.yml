@@ -1,0 +1,82 @@
+name: Development Android build
+
+on:
+  push:
+    branches: [dev/pdf-export-improvements]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: development-android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android:
+    name: Android debug APK and tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: Notes-to-PDF-Vector-Export
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: android-actions/setup-android@v3
+      - name: Install Android SDK
+        run: sdkmanager "platforms;android-36" "build-tools;36.0.0" "platform-tools"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: JavaScript unit tests
+        run: node --test app/js-tests/*.test.mjs
+      - name: Build and test Android app
+        run: bash gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug
+      - name: Verify debug APK signature
+        run: '"$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose app/build/outputs/apk/debug/app-debug.apk'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: notes-to-pdf-debug-apk
+          path: Notes-to-PDF-Vector-Export/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-test-results
+          path: Notes-to-PDF-Vector-Export/app/build/test-results/testDebugUnitTest/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  rust:
+    name: Rust / WebAssembly build
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: Notes-to-PDF-Vector-Export/engine
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install Rust and WASM target
+        run: |
+          rustup toolchain install stable --profile minimal --target wasm32-unknown-unknown
+          rustup default stable
+          rustc --version
+          cargo --version
+      - name: Compile Rust WASM engine
+        run: cargo build --locked --release --target wasm32-unknown-unknown -p sdocx-wasm
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rust-wasm-compiler-output
+          path: Notes-to-PDF-Vector-Export/engine/target/wasm32-unknown-unknown/release/sdocx_wasm.wasm
+          if-no-files-found: error
+          retention-days: 14
