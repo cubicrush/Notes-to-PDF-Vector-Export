@@ -4,12 +4,26 @@ MODEL="onnx-community/TexTeller3-ONNX"
 REV="ed90c61"
 BASE="https://huggingface.co/$MODEL/resolve/$REV"
 DEST="$1"
-mkdir -p "$DEST/models/$MODEL/onnx"
+MODE="$2"
+mkdir -p "$DEST/models"
 npm install --no-save --no-audit --no-fund @huggingface/transformers@3.8.1
+if [[ "$MODE" == math ]]; then
+mkdir -p "$DEST/models/$MODEL/onnx"
 for f in config.json generation_config.json preprocessor_config.json tokenizer.json tokenizer_config.json special_tokens_map.json added_tokens.json merges.txt vocab.json README.md onnx/encoder_model_q4.onnx onnx/decoder_model_merged_q4.onnx; do
   curl --fail --location --retry 3 --connect-timeout 30 --max-time 600 "$BASE/$f" -o "$DEST/models/$MODEL/$f"
   test -s "$DEST/models/$MODEL/$f"
 done
+elif [[ "$MODE" == assistant ]]; then
+  MODEL="onnx-community/Qwen2.5-0.5B-Instruct"
+  REV="516c8d0"
+  mkdir -p "$DEST/models/$MODEL/onnx"
+  for f in config.json generation_config.json tokenizer.json tokenizer_config.json special_tokens_map.json README.md onnx/model_quantized.onnx; do
+    curl --fail --location --retry 3 --connect-timeout 30 --max-time 600 "https://huggingface.co/$MODEL/resolve/$REV/$f" -o "$DEST/models/$MODEL/$f"
+    test -s "$DEST/models/$MODEL/$f"
+  done
+else
+  echo "Expected math or assistant mode"; exit 1
+fi
 EMBED="Xenova/paraphrase-multilingual-MiniLM-L12-v2"
 EMBED_REV="2c4055b"
 mkdir -p "$DEST/models/$EMBED/onnx"

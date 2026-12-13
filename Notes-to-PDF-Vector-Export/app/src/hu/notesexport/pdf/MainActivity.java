@@ -350,6 +350,8 @@ public final class MainActivity extends Activity {
                         case "/Roboto-Regular.ttf": return asset("Roboto-Regular.ttf", "font/ttf", null);
                         case "/fflate.js": return asset("fflate.js", "text/javascript", "utf-8");
                         case "/engine.js": return asset("engine.js", "text/javascript", "utf-8");
+                        case "/assistant-tools.js": return asset("assistant-tools.js", "text/javascript", "utf-8");
+                        case "/assistant-neural.js": return asset("assistant-neural.js", "text/javascript", "utf-8");
                         case "/semantic-tools.js": return asset("semantic-tools.js", "text/javascript", "utf-8");
                         case "/semantic-neural.js": return asset("semantic-neural.js", "text/javascript", "utf-8");
                         case "/math-neural.js": return asset("math-neural.js", "text/javascript", "utf-8");
@@ -726,15 +728,22 @@ public final class MainActivity extends Activity {
                 analysisParameters(new String[]{"csv","mol","tex","svg","xlsx","texink","rxn","drawio","json","texneural","mollabel"}[w]);
             }).show();
     }
+    private boolean assistantModelAvailable(){
+        if(!semanticModelAvailable()||!modelMemoryAvailable(4000))return false;
+        try(InputStream ignored=getAssets().open("ml/models/onnx-community/Qwen2.5-0.5B-Instruct/config.json")){return true;}catch(IOException ex){return false;}
+    }
     private boolean semanticModelAvailable(){
-        if(!neuralModelAvailable())return false;
+        if(!modelMemoryAvailable(1800))return false;
         try(InputStream ignored=getAssets().open("ml/models/Xenova/paraphrase-multilingual-MiniLM-L12-v2/config.json")){return true;}catch(IOException ex){return false;}
     }
-    private boolean neuralModelAvailable(){
+    private boolean modelMemoryAvailable(int mib){
         if(!BuildConfig.DEMO_ADS)return false;
         android.app.ActivityManager am=getSystemService(android.app.ActivityManager.class);if(am==null||am.isLowRamDevice())return false;
         android.app.ActivityManager.MemoryInfo info=new android.app.ActivityManager.MemoryInfo();am.getMemoryInfo(info);
-        if(info.lowMemory||info.availMem<2500L*1024*1024)return false;
+        return !info.lowMemory&&info.availMem>=(long)mib*1024*1024;
+    }
+    private boolean neuralModelAvailable(){
+        if(!modelMemoryAvailable(2500))return false;
         try(InputStream ignored=getAssets().open("ml/models/onnx-community/TexTeller3-ONNX/config.json")){return true;}catch(IOException ex){return false;}
     }
     private void analysisParameters(String kind){
@@ -1262,6 +1271,8 @@ public final class MainActivity extends Activity {
             case "Loading local formula model": localized=tr(phase,"Helyi képletmodell betöltése");break;
             case "Recognizing formula": localized=tr(phase,"Képlet felismerése");break;
             case "Semantic indexing": localized=tr(phase,"Szemantikus indexelés");break;
+            case "Loading local assistant": localized=tr(phase,"Helyi asszisztens betöltése");break;
+            case "Generating source-based draft": localized=tr(phase,"Forrásalapú választervezet készítése");break;
             case "Rendering PDF": localized=tr(phase,"PDF renderelése");break;
             case "Preparing render": localized=tr(phase,"Renderelés előkészítése");break;
             case "Writing PDF": localized=tr(phase,"PDF írása");break;
@@ -1470,12 +1481,14 @@ public final class MainActivity extends Activity {
         android.widget.CheckBox question=new android.widget.CheckBox(this);question.setText(tr("Question mode: source excerpts (not an AI answer)","Kérdésmód: forrásrészletek (nem AI-válasz)"));
         android.widget.CheckBox semantic=new android.widget.CheckBox(this);semantic.setText(tr("Semantic search (optional model APK)","Szemantikus keresés (külön modell-APK)"));semantic.setEnabled(semanticModelAvailable());
         LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);form.setPadding(dp(16),dp(8),dp(16),dp(8));add(form,field,0);add(form,question,4);add(form,semantic,4);
+        android.widget.CheckBox assistant=new android.widget.CheckBox(this);assistant.setText(tr("Local AI answer draft (assistant APK)","Helyi AI-választervezet (asszisztens-APK)"));assistant.setEnabled(assistantModelAvailable());add(form,assistant,4);
         new AlertDialog.Builder(this).setTitle(tr("Search recognized notes","Keresés a felismert jegyzetekben")).setView(form)
             .setNegativeButton(android.R.string.cancel,null).setNeutralButton(tr("Clear index","Index törlése"),(d,w)->
                 new AlertDialog.Builder(this).setMessage(tr("Delete all locally indexed text?","Törlöd az összes helyi indexelt szöveget?"))
                     .setNegativeButton(android.R.string.cancel,null).setPositiveButton("OK",(x,y)->NoteIndex.clear(this)).show())
             .setPositiveButton(tr("Search","Keresés"),(d,w)->{
                 String query=field.getText().toString();boolean mode=question.isChecked();busy=true;updateButtons();
+                if(assistant.isChecked()&&assistantModelAvailable()){cancelled=false;ConversionService.cancelRequested=false;cancellable=false;engine.evaluateJavascript("globalThis.localAssistant("+org.json.JSONObject.quote(query)+")",null);return;}
                 if(semantic.isChecked()&&semanticModelAvailable()){cancelled=false;ConversionService.cancelRequested=false;cancellable=false;engine.evaluateJavascript("globalThis.semanticSearch("+org.json.JSONObject.quote(query)+")",null);return;}
                 io.execute(()->{
                     String result;

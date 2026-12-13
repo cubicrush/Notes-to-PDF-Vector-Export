@@ -132,6 +132,14 @@ export async function start(bridge) {
             write(r.bytes);bridge.finish(r.pages,'',false,'');
         }catch(error){bridge.error('Could not edit PDF.',String(error));}
     };
+    globalThis.localAssistant=async query=>{
+        try{
+            const pages=JSON.parse(bridge.semanticPages());
+            const {answerLocalQuestion}=await import('./assistant-neural.js');
+            const r=await answerLocalQuestion(query,pages,onProgress,()=>bridge.isCancelled());
+            bridge.analysisResult('md',r.content,r.summary);
+        }catch(error){bridge.analysisResult('md','',String(error));}
+    };
     globalThis.semanticSearch=async query=>{
         try{
             const pages=JSON.parse(bridge.semanticPages());

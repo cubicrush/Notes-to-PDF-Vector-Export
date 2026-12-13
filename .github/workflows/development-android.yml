@@ -283,9 +283,13 @@ jobs:
           retention-days: 14
 
   math-model:
-    name: Optional offline neural math benchmark and debug APK
+    name: Optional offline model benchmark and debug APK
     if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[math-model]')
     needs: [android, rust, native-android]
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [math, assistant]
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     defaults:
@@ -314,22 +318,27 @@ jobs:
       - name: Fetch pinned optional model and generate synthetic images
         working-directory: Notes-to-PDF-Vector-Export/app
         run: |
-          bash tools/prepare-math-model.sh src/debug/assets/ml
+          bash tools/prepare-math-model.sh src/debug/assets/ml ${{ matrix.mode }}
           python3 -m pip install --break-system-packages Pillow
           python3 tools/math-synthetic-fixtures.py
       - name: Execute actual offline CPU inference
         working-directory: Notes-to-PDF-Vector-Export/app
         run: |
           mkdir -p math-report
-          node tools/math-model-benchmark.mjs src/debug/assets/ml/models math-fixtures/manifest.json math-report/report.json
-          cat math-report/report.json
-          node -e 'const r=require("./math-report/report.json");if(!r.results.some(x=>x.exact))process.exit(1)'
+          if [[ "${{ matrix.mode }}" == math ]]; then
+            node tools/math-model-benchmark.mjs src/debug/assets/ml/models math-fixtures/manifest.json math-report/report.json
+            cat math-report/report.json
+            node -e 'const r=require("./math-report/report.json");if(!r.results.some(x=>x.exact))process.exit(1)'
+          else
+            node tools/assistant-model-benchmark.mjs src/debug/assets/ml/models math-report/assistant.json
+            cat math-report/assistant.json
+          fi
           node tools/semantic-model-benchmark.mjs src/debug/assets/ml/models math-report/semantic.json
           cat math-report/semantic.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: math-model-benchmark
+          name: model-benchmark-${{ matrix.mode }}
           path: Notes-to-PDF-Vector-Export/app/math-report/
           if-no-files-found: ignore
           retention-days: 14
@@ -339,11 +348,11 @@ jobs:
         run: |
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0"
           bash gradlew --no-daemon :app:assembleDebug
-          unzip -Z1 app/build/outputs/apk/debug/app-debug.apk | grep -Fx 'assets/ml/models/onnx-community/TexTeller3-ONNX/onnx/encoder_model_q4.onnx'
+          unzip -Z1 app/build/outputs/apk/debug/app-debug.apk | grep -Fx 'assets/ml/models/Xenova/paraphrase-multilingual-MiniLM-L12-v2/onnx/model_quantized.onnx'
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify app/build/outputs/apk/debug/app-debug.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: notes-to-pdf-neural-math-debug-apk
+          name: notes-to-pdf-neural-${{ matrix.mode }}-debug-apk
           path: Notes-to-PDF-Vector-Export/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
