@@ -752,7 +752,12 @@ public final class MainActivity extends Activity {
                     .setPositiveButton("OK",(x,y)->{String edited=field.getText().toString();if(edited.length()<=300000)showAnalysis("tex",edited,tr("Manually edited LaTeX; raw text only.","Kézzel javított LaTeX; nyers szöveg."));}).show();
             });
             if(kind.equals("csv"))review.setNeutralButton(tr("Analyze data","Adatok kiértékelése"),(d,w)->{
-                busy=true;updateButtons();engine.evaluateJavascript("globalThis.analyzePlotData("+org.json.JSONObject.quote(content)+")",null);
+                new AlertDialog.Builder(this).setTitle(tr("Numerical analysis","Numerikus kiértékelés"))
+                    .setItems(new String[]{tr("Regression, statistics, integration","Regresszió, statisztika, integrálás"),tr("Arrhenius: X in kelvin, Y = k","Arrhenius: X kelvinben, Y = k"),tr("Arrhenius: X in Celsius, Y = k","Arrhenius: X Celsiusban, Y = k")},(x,y)->{
+                        busy=true;updateButtons();
+                        String csv=org.json.JSONObject.quote(content);
+                        engine.evaluateJavascript(y==0?"globalThis.analyzePlotData("+csv+")":"globalThis.analyzeArrhenius("+csv+","+org.json.JSONObject.quote(y==1?"K":"C")+")",null);
+                    }).show();
             });
         }
         review.setNegativeButton(android.R.string.cancel,null).setPositiveButton(tr("Export candidate","Jelölt exportálása"),(d,w)->{
@@ -801,13 +806,14 @@ public final class MainActivity extends Activity {
     private void chooseStudy(){
         if(!ready||busy)return;
         final boolean hasText=!recognizedText.equals("[]");
-        String[] items=hasText?new String[]{tr("Review due cards","Esedékes kártyák ismétlése"),tr("Browse / edit local cards","Helyi kártyák böngészése / szerkesztése"),tr("Create cards from recognized text","Kártyák készítése felismert szövegből"),tr("Extractive overview (Markdown)","Kivonatos áttekintés (Markdown)"),tr("Export local deck (Anki TSV)","Helyi pakli exportálása (Anki TSV)"),tr("Clear local deck","Helyi pakli törlése"),tr("Study statistics","Tanulási statisztikák")}:
-            new String[]{tr("Review due cards","Esedékes kártyák ismétlése"),tr("Browse / edit local cards","Helyi kártyák böngészése / szerkesztése"),tr("Export local deck (Anki TSV)","Helyi pakli exportálása (Anki TSV)"),tr("Clear local deck","Helyi pakli törlése"),tr("Study statistics","Tanulási statisztikák")};
+        String[] items=hasText?new String[]{tr("Review due cards","Esedékes kártyák ismétlése"),tr("Browse / edit local cards","Helyi kártyák böngészése / szerkesztése"),tr("Create cards from recognized text","Kártyák készítése felismert szövegből"),tr("Extractive overview (Markdown)","Kivonatos áttekintés (Markdown)"),tr("Export local deck (Anki TSV)","Helyi pakli exportálása (Anki TSV)"),tr("Clear local deck","Helyi pakli törlése"),tr("Study statistics","Tanulási statisztikák"),tr("Practice exam","Gyakorlóteszt")}:
+            new String[]{tr("Review due cards","Esedékes kártyák ismétlése"),tr("Browse / edit local cards","Helyi kártyák böngészése / szerkesztése"),tr("Export local deck (Anki TSV)","Helyi pakli exportálása (Anki TSV)"),tr("Clear local deck","Helyi pakli törlése"),tr("Study statistics","Tanulási statisztikák"),tr("Practice exam","Gyakorlóteszt")};
         new AlertDialog.Builder(this).setTitle(tr("Local study tools","Helyi tanulási segédletek"))
             .setItems(items,(d,w)->{
                 if(w==0){chooseStudySubject(true);return;}
                 if(w==1){chooseStudySubject(false);return;}
                 if(w==(hasText?4:2)){exportCards();return;}
+                if(w==(hasText?7:5)){chooseExam();return;}
                 if(w==(hasText?6:4)){showStudyStats();return;}
                 if(w==(hasText?5:3)){
                     new AlertDialog.Builder(this).setMessage(tr("Delete all local cards and review progress?","Törlöd az összes helyi kártyát és ismétlési előzményt?"))
@@ -838,6 +844,36 @@ public final class MainActivity extends Activity {
                     }catch(Exception ex){status.setText(tr("Deck limit or invalid cards.","Paklikorlát vagy érvénytelen kártyák."));}
                 }).show();
         }catch(Exception ex){status.setText(tr("Invalid card candidates.","Érvénytelen kártyajelöltek."));}
+    }
+    private void chooseExam(){
+        try{
+            java.util.List<String> groups=StudyDeck.subjects(this);String[] labels=new String[groups.size()+1];labels[0]=tr("All subjects","Összes tantárgy");
+            for(int i=0;i<groups.size();i++)labels[i+1]=groups.get(i).isEmpty()?tr("Unassigned","Besorolatlan"):groups.get(i);
+            new AlertDialog.Builder(this).setTitle(tr("Practice exam subject","Gyakorlóteszt tantárgya")).setItems(labels,(d,w)->{
+                try{
+                    org.json.JSONArray cards=StudyDeck.filtered(this,w==0?null:groups.get(w-1));
+                    java.util.ArrayList<ExamQuestions.Pair> pairs=new java.util.ArrayList<>();
+                    for(int i=0;i<cards.length();i++){org.json.JSONObject c=cards.getJSONObject(i);pairs.add(new ExamQuestions.Pair(c.getString("front"),c.getString("back"),c.optString("source")));}
+                    java.util.List<ExamQuestions.Question> exam=ExamQuestions.build(pairs,20,new java.util.Random());
+                    if(exam.isEmpty()){status.setText(tr("Need at least four distinct reviewed card answers.","Legalább négy különböző, ellenőrzött kártyaválasz szükséges."));return;}
+                    examStep(exam,0,0);
+                }catch(Exception ex){status.setText(tr("Could not generate test.","A teszt nem készíthető el."));}
+            }).show();
+        }catch(Exception ex){status.setText(tr("Cannot read subjects.","A tantárgyak nem olvashatók."));}
+    }
+    private void examStep(java.util.List<ExamQuestions.Question> exam,int i,int score){
+        if(isDestroyed())return;
+        if(i==exam.size()){
+            new AlertDialog.Builder(this).setTitle(tr("Practice result","Gyakorlóteszt eredménye")).setMessage(score+" / "+exam.size()+" ("+Math.round(score*100.0/exam.size())+"%)\n"+tr("Does not alter FSRS review history.","Az FSRS ismétlési előzményeket nem módosítja.")).setPositiveButton("OK",null).show();return;
+        }
+        ExamQuestions.Question q=exam.get(i);
+        new AlertDialog.Builder(this).setTitle((i+1)+"/"+exam.size()+" · "+q.front)
+            .setItems(q.options,(d,w)->{
+                boolean correct=w==q.correct;
+                new AlertDialog.Builder(this).setTitle(correct?tr("Correct","Helyes"):tr("Review answer","Válasz ellenőrzése"))
+                    .setMessage(q.options[q.correct]+"\n\n"+q.source+"\n\n"+tr("Other options are taken from different cards and may sometimes also be valid.","A többi válasz más kártyáról származik, ezért esetenként szintén helyes lehet."))
+                    .setPositiveButton(tr("Next","Tovább"),(x,y)->examStep(exam,i+1,score+(correct?1:0))).setNegativeButton(android.R.string.cancel,null).show();
+            }).setNegativeButton(tr("End practice","Gyakorlás befejezése"),null).show();
     }
     private void chooseStudySubject(boolean review){
         try{

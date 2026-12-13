@@ -42,6 +42,7 @@ export function analyzePlotCsv(csv){
  const groups=parsePlotCsv(csv),lines=['# Chart analysis','Linear least squares; trapezoidal integration on sorted, distinct X samples.',''];
  for(const [id,p] of groups){
   lines.push('## Series '+id,'Samples: '+p.length);
+  try{const r=descriptiveStats(p.map(q=>q.y));lines.push('Y mean: '+fmt(r.mean),'Y sample SD: '+fmt(r.sd),'Y SEM (independence assumed): '+fmt(r.sem));}catch{}
   try{const r=linearFit(p);lines.push('Slope: '+fmt(r.slope),'Intercept: '+fmt(r.intercept),'R²: '+fmt(r.r2),'RMSE: '+fmt(r.rmse));}catch(e){lines.push('Fit unavailable: '+e.message);}
   try{lines.push('Trapezoidal integral: '+fmt(integrate(p)));}catch(e){lines.push('Integral unavailable: '+e.message);}
   if(p.every(q=>q.y>0)){
@@ -120,4 +121,31 @@ export function generateStudyCards(json){
  }
  if(!cards.length)throw Error('No explicit definitions, question–answer pairs or numeric statements found.');
  return cards;
+}
+
+// Explicit SI temperature input. Do not silently interpret Celsius as Kelvin.
+export function arrheniusFit(points,temperatureUnit){
+ if(!['K','C'].includes(temperatureUnit))throw Error('Select K or C explicitly.');
+ const p=points.map(({x,y})=>{const t=x+(temperatureUnit==='C'?273.15:0);if(!(t>0&&y>0&&Number.isFinite(t)&&Number.isFinite(y)))throw Error('Positive absolute temperatures and rate constants required.');return {x:1/t,y:Math.log(y)};});
+ const fit=linearFit(p),activationEnergy=-8.31446261815324*fit.slope,preExponential=Math.exp(fit.intercept);
+ if(!Number.isFinite(activationEnergy)||!(preExponential>0&&Number.isFinite(preExponential)))throw Error('Numerical overflow.');
+ return {activationEnergy,preExponential,r2:fit.r2,n:fit.n};
+}
+export function arrheniusReport(csv,temperatureUnit){
+ const groups=parsePlotCsv(csv),lines=['# Arrhenius fit','X = temperature ('+temperatureUnit+'); Y = rate constant in a consistent unit. Unweighted linear fit of ln(k) against 1/T.',''];
+ for(const [id,p] of groups){
+  lines.push('## Series '+id);
+  try{const r=arrheniusFit(p,temperatureUnit);lines.push('Samples: '+r.n,'Apparent Ea [kJ/mol]: '+fmt(r.activationEnergy/1000),'A [same unit as k]: '+fmt(r.preExponential),'R² in log space: '+fmt(r.r2));if(r.activationEnergy<0)lines.push('Negative apparent Ea: check model and data.');}
+  catch(e){lines.push('Fit unavailable: '+e.message);}
+  lines.push('');
+ }
+ return {content:lines.join('\n'),summary:'Verify axis calibration, temperature units, kinetic model and data. Apparent activation energy is not an intrinsic barrier measurement.'};
+}
+export function descriptiveStats(values){
+ if(!Array.isArray(values)||values.length<2||values.length>60000||!values.every(Number.isFinite))throw Error('At least two finite observations required.');
+ let mean=0,m2=0,n=0;
+ for(const x of values){n++;const delta=x-mean;mean+=delta/n;m2+=delta*(x-mean);}
+ const variance=m2/(n-1);
+ if(!Number.isFinite(mean)||!Number.isFinite(variance)||variance<0)throw Error('Numerical overflow.');
+ return {n,mean,sd:Math.sqrt(variance),sem:Math.sqrt(variance/n)};
 }

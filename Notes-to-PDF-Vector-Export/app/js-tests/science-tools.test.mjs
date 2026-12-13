@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {linearFit,integrate,analyzePlotCsv,studyNotes,parsePlotCsv,generateStudyCards} from '../assets/science-tools.js';
+import {linearFit,integrate,analyzePlotCsv,studyNotes,parsePlotCsv,generateStudyCards,arrheniusFit,descriptiveStats,arrheniusReport} from '../assets/science-tools.js';
 test('exact linear fit and trapezoid on unsorted samples',()=>{
  const p=[{x:2,y:5},{x:0,y:1},{x:1,y:3}];
  assert.deepEqual(linearFit(p),{n:3,slope:2,intercept:1,r2:1,rmse:0});
@@ -30,4 +30,15 @@ test('cards include explicit Q/A, definitions, numerical cloze and source page',
 });
 test('does not make up missing explicit answers',()=>{
  assert.throws(()=>generateStudyCards('[{"page":1,"text":"Kérdés: Mi a reakciórend?"}]'),/No explicit/);
+});
+
+test('Arrhenius fit recovers known activation energy in K and Celsius',()=>{
+ const ea=60000,A=1e7,points=[300,320,350,380].map(x=>({x,y:A*Math.exp(-ea/(8.31446261815324*x))}));
+ const a=arrheniusFit(points,'K'),b=arrheniusFit(points.map(p=>({x:p.x-273.15,y:p.y})),'C');
+ assert.ok(Math.abs(a.activationEnergy-ea)<1e-6);assert.ok(Math.abs(b.preExponential/A-1)<1e-10);
+ assert.throws(()=>arrheniusFit(points,'unknown'),/explicitly/);
+});
+test('sample statistics uses n-1 and rejects nonfinite input',()=>{
+ assert.deepEqual(descriptiveStats([1,2,3]),{n:3,mean:2,sd:1,sem:Math.sqrt(1/3)});
+ assert.throws(()=>descriptiveStats([1,Infinity]),/finite/);
 });

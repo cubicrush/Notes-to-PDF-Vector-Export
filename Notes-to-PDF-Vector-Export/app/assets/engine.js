@@ -4,7 +4,7 @@ import { unzipSync } from './fflate.js';
 import { recognizePage } from './handwriting.js';
 import { finishPdf, mergePdfs, editPdf } from './pdf-tools.js';
 import { digitizePlot, skeletalMol, relabelMol, reactionRxn } from './ink-analysis.js';
-import { analyzePlotCsv, studyNotes } from './science-tools.js';
+import { analyzePlotCsv, studyNotes, arrheniusReport } from './science-tools.js';
 import { extractStoredLatex, exportSourceSvg } from './source-exports.js';
 import { recognizeGrid, spreadsheetBytes } from './table-tools.js';
 import { recognizeMath } from './math-ink.js';
@@ -130,6 +130,9 @@ export async function start(bridge) {
             const r=await editPdf(await response.arrayBuffer(),spec,bookmarks);
             write(r.bytes);bridge.finish(r.pages,'',false,'');
         }catch(error){bridge.error('Could not edit PDF.',String(error));}
+    };
+    globalThis.analyzeArrhenius=(csv,unit)=>{
+        try{const r=arrheniusReport(csv,unit);bridge.analysisResult('md',r.content,r.summary);}catch(error){bridge.analysisResult('md','',String(error));}
     };
     globalThis.analyzePlotData=(csv)=>{
         try{const r=analyzePlotCsv(csv);bridge.analysisResult('md',r.content,r.summary);}
