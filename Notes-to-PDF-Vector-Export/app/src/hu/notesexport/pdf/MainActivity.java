@@ -46,7 +46,7 @@ public final class MainActivity extends Activity {
             "Support emails and their attachments are deleted one month after the support case is closed.";
     private static final int PICK_NOTE = 100;
     private static final int SAVE_PDF = 101;
-    private static final int PICK_PDFS = 102, SAVE_TEXT = 103;
+    private static final int PICK_PDFS = 102, SAVE_TEXT = 103, SAVE_ANALYSIS = 105;
     private static final String HOST = "notes-export.invalid";
     private static final String ORIGIN = "https://" + HOST;
     private static final int GREEN = Color.rgb(23, 77, 68);
@@ -59,6 +59,8 @@ public final class MainActivity extends Activity {
     private volatile boolean cancelled, merging, cancellable;
     private volatile java.util.List<Uri> mergeInputs = Collections.emptyList();
     private String pageSpec = "", textFormat = "txt";
+    private String analysisContent = "", analysisFormat = "csv";
+    private Button analysisButton;
     private volatile String recognizedText = "[]";
     private boolean bookmarks;
     private Button pageButton, bookmarkButton, previewButton, mergeButton, cancelButton, textButton, indexButton, searchButton;
@@ -219,6 +221,8 @@ public final class MainActivity extends Activity {
         mergeButton.setOnClickListener(v -> pickPdfs()); add(column, mergeButton, 12);
         searchButton = button(tr("Search local note index", "Keresés a helyi jegyzetindexben"), false);
         searchButton.setOnClickListener(v -> searchIndex()); add(column, searchButton, 8);
+        analysisButton = button(tr("Experimental chart / carbon skeleton tools", "Kísérleti diagram- és szénvázfelismerés"), false);
+        analysisButton.setOnClickListener(v -> chooseAnalysis()); add(column, analysisButton, 8);
         if (Build.VERSION.SDK_INT >= 33) {
             Button notifications = button(tr("Enable background progress notifications", "Háttérfolyamat-értesítések engedélyezése"), false);
             notifications.setOnClickListener(v -> requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 104)); add(column, notifications, 8);
@@ -281,6 +285,7 @@ public final class MainActivity extends Activity {
                         case "/Roboto-Regular.ttf": return asset("Roboto-Regular.ttf", "font/ttf", null);
                         case "/fflate.js": return asset("fflate.js", "text/javascript", "utf-8");
                         case "/engine.js": return asset("engine.js", "text/javascript", "utf-8");
+                        case "/ink-analysis.js": return asset("ink-analysis.js", "text/javascript", "utf-8");
                         case "/pdf-tools.js": return asset("pdf-tools.js", "text/javascript", "utf-8");
                         case "/handwriting.js": return asset("handwriting.js", "text/javascript", "utf-8");
                         case "/sdocx.js": return asset("sdocx.js", "text/javascript", "utf-8");
@@ -345,6 +350,7 @@ public final class MainActivity extends Activity {
         bookmarkButton.setEnabled(idle);
         mergeButton.setEnabled(idle);
         searchButton.setEnabled(idle);
+        analysisButton.setEnabled(idle && note != null && vectorUnlocked);
         previewButton.setEnabled(converted && idle);
         textButton.setEnabled(converted && idle && !recognizedText.equals("[]"));
         indexButton.setEnabled(textButton.isEnabled());
@@ -380,11 +386,12 @@ public final class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
-        if (request == SAVE_PDF || request == SAVE_TEXT || request == PICK_PDFS) { destinationOpen = false; updateButtons(); }
+        if (request == SAVE_PDF || request == SAVE_TEXT || request == PICK_PDFS || request == SAVE_ANALYSIS) { destinationOpen = false; updateButtons(); }
         if (result != RESULT_OK || data == null) return;
         if (request == PICK_PDFS) { startMerge(data); return; }
         if (data.getData() == null) return;
         if (request == SAVE_TEXT) { writeText(data.getData()); return; }
+        if (request == SAVE_ANALYSIS) { writeAnalysis(data.getData()); return; }
         if (request == PICK_NOTE) {
             if (ready) openNote(data.getData());
             else pendingNote = data.getData();
@@ -502,6 +509,57 @@ public final class MainActivity extends Activity {
     private String tr(String en, String hu) { return java.util.Locale.getDefault().getLanguage().equals("hu") ? hu : en; }
     private String pageLabel() { return tr("Pages: ", "Oldalak: ") + (pageSpec.isEmpty() ? tr("All","Mind") : pageSpec); }
     private String bookmarkLabel() { return tr("Page bookmarks: ", "Oldalkönyvjelzők: ") + (bookmarks ? tr("On","Be") : tr("Off","Ki")); }
+
+    private void chooseAnalysis(){
+        if(!ready||busy||note==null||!vectorUnlocked)return;
+        new AlertDialog.Builder(this).setTitle(tr("Experimental drawing tools","Kísérleti rajzfeldolgozás"))
+            .setItems(new String[]{tr("Linear chart → CSV","Lineáris diagram → CSV"),tr("Unlabeled single-bond carbon skeleton → MOL","Jelöletlen, egyszeres kötésű szénváz → MOL")},(d,w)->analysisParameters(w==0?"csv":"mol")).show();
+    }
+    private void analysisParameters(String kind){
+        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);form.setPadding(dp(20),dp(8),dp(20),dp(8));
+        android.widget.EditText page=new android.widget.EditText(this);page.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);page.setText("1");
+        add(form,text(tr("Source note page number","Forrásjegyzet oldalszáma"),14,INK,false),0);add(form,page,0);
+        android.widget.EditText limits=new android.widget.EditText(this);limits.setSingleLine(true);limits.setText("0,10,0,10");
+        if(kind.equals("csv")){add(form,text(tr("Axis limits: xmin, xmax, ymin, ymax (decimal point)","Tengelyhatárok: xmin, xmax, ymin, ymax (tizedespont)"),14,INK,false),4);add(form,limits,0);}
+        String warning=kind.equals("csv")?tr("Use an isolated chart with straight axes meeting at the lower-left and a linear scale. Candidate strokes are not guaranteed to be data curves.","Különálló, lineáris tengelyű diagramot használj, bal alsó origóval. A felismert vonalak nem feltétlenül adatgörbék."):
+            tr("Only an isolated unlabeled carbon skeleton with single bonds is supported. No atom labels, bond orders, charges or stereochemistry are recognized. You must verify the result.","Csak különálló, jelöletlen, egyszeres kötésű szénváz. Atomjelöléseket, kötésrendet, töltést és sztereokémiát nem ismer fel. Ellenőrizd az eredményt.");
+        add(form,text(warning,13,MUTED,false),6);
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(tr("Analysis parameters","Felismerési paraméterek")).setView(form)
+            .setNegativeButton(android.R.string.cancel,null).setPositiveButton("OK",null).create();
+        dialog.setOnShowListener(v->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(b->{
+            try{
+                int p=Integer.parseInt(page.getText().toString().trim());if(p<1)throw new IllegalArgumentException();
+                org.json.JSONObject cal=new org.json.JSONObject();
+                if(kind.equals("csv")){
+                    String[] a=limits.getText().toString().split(",");if(a.length!=4)throw new IllegalArgumentException();
+                    String[] keys={"xmin","xmax","ymin","ymax"};for(int i=0;i<4;i++){double n=Double.parseDouble(a[i].trim());if(!Double.isFinite(n))throw new IllegalArgumentException();cal.put(keys[i],n);}
+                }
+                dialog.dismiss();busy=true;analysisContent="";status.setText(tr("Analyzing drawing…","Rajz elemzése…"));updateButtons();
+                engine.evaluateJavascript("globalThis.analyzeInk("+org.json.JSONObject.quote(kind)+","+p+","+cal+")",null);
+            }catch(Exception e){page.setError(tr("Check page number and axis limits.","Ellenőrizd az oldalszámot és a tengelyhatárokat."));}
+        }));dialog.show();
+    }
+    private void showAnalysis(String kind,String content,String summary){
+        if(isDestroyed())return;busy=false;updateButtons();
+        if(content.isEmpty()){new AlertDialog.Builder(this).setTitle(tr("No reliable candidate","Nincs megbízható jelölt")).setMessage(summary).setPositiveButton("OK",null).show();return;}
+        analysisFormat=kind;analysisContent=content;
+        new AlertDialog.Builder(this).setTitle(tr("Review experimental candidate","Kísérleti eredmény ellenőrzése"))
+            .setMessage(summary+"\n\n"+content.substring(0,Math.min(1800,content.length())))
+            .setNegativeButton(android.R.string.cancel,null).setPositiveButton(tr("Export candidate","Jelölt exportálása"),(d,w)->{
+                destinationOpen=true;updateButtons();
+                startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).setType(kind.equals("csv")?"text/csv":"chemical/x-mdl-molfile")
+                    .addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,"drawing-candidate."+kind),SAVE_ANALYSIS);
+            }).show();
+    }
+    private void writeAnalysis(Uri dest){
+        String content=analysisContent;analysisContent="";busy=true;updateButtons();
+        io.execute(()->{
+            boolean ok=false;
+            try(OutputStream out=getContentResolver().openOutputStream(dest,"wt")){if(out==null)throw new IOException();out.write(content.getBytes(java.nio.charset.StandardCharsets.UTF_8));ok=true;}catch(Exception ignored){}
+            final boolean saved=ok;runOnUiThread(()->{if(!isDestroyed()){busy=false;updateButtons();status.setText(saved?tr("Candidate saved.","Jelölt mentve."):tr("Save failed.","A mentés sikertelen."));}});
+        });
+    }
+
     private void choosePages() {
         android.widget.EditText field = new android.widget.EditText(this);
         field.setSingleLine(true); field.setText(pageSpec); field.setHint("1-3, 5");
@@ -846,6 +904,11 @@ public final class MainActivity extends Activity {
             });
         }
 
+        @JavascriptInterface public void analysisResult(String kind,String content,String summary) {
+            if (!(kind.equals("csv") || kind.equals("mol")) || content.length()>2000000) { content=""; summary="Invalid analysis output."; }
+            final String output=content, message=summary;
+            runOnUiThread(() -> showAnalysis(kind,output,message));
+        }
         @JavascriptInterface public boolean isCancelled() { return isConversionCancelled() || isDestroyed(); }
         @JavascriptInterface public void workProgress(String phase, int done, int total) { runOnUiThread(() -> showProgress(phase,done,total)); }
         @JavascriptInterface public void setRecognizedText(String value) { if (!isConversionCancelled() && value != null && value.length() <= 2000000) recognizedText = value; }

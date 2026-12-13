@@ -3,6 +3,7 @@ import { compose, composeNative, decodeCard } from './compose.js';
 import { unzipSync } from './fflate.js';
 import { recognizePage } from './handwriting.js';
 import { finishPdf, mergePdfs } from './pdf-tools.js';
+import { digitizePlot, skeletalMol } from './ink-analysis.js';
 
 const diagnosticFields = [
     'text_diagnostics', 'object_diagnostics', 'geometry_diagnostics',
@@ -108,6 +109,19 @@ export async function start(bridge) {
             write(r.bytes);
             bridge.finish(r.pages,'',false,'');
         }catch(error){bridge.error('Could not merge PDFs.',String(error));}
+    };
+    globalThis.analyzeInk=async (kind,page,calibration)=>{
+        let session;
+        try{
+            const response=await fetch('/note',{cache:'no-store'});
+            if(!response.ok)throw Error('Could not read note.');
+            session=new DocumentSession(new Uint8Array(await response.arrayBuffer()));
+            if(!Number.isInteger(page)||page<1||page>session.page_count)throw Error('Source page out of range.');
+            const replay=JSON.parse(session.debug(JSON.stringify({kind:'replay',page:page-1})));
+            const result=kind==='csv'?digitizePlot(replay,calibration):skeletalMol(replay);
+            bridge.analysisResult(kind,result.content,result.summary);
+        }catch(error){bridge.analysisResult(kind,'',String(error));}
+        finally{session?.free();}
     };
     bridge.ready();
 }

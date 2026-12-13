@@ -1,0 +1,109 @@
+// Conservative offline geometry tools. Intended for isolated source pages
+// containing only the drawing to analyze, not general scientific OCR.
+const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+const cross=(a,b,c)=>(b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x);
+const finite=p=>Number.isFinite(p?.x)&&Number.isFinite(p?.y);
+function strokes(replay){
+ const out=[];
+ for(const item of replay.strokes||[]){
+  if(item.geometry?.top_layer||/marker|highlight|eraser/i.test(item.geometry?.profile||''))continue;
+  const points=item.stroke?.points;
+  if(!Array.isArray(points)||!points.every(finite)||points.length<2)continue;
+  if(points.length>20000)throw Error('Stroke is too large.');
+  out.push(points);
+ }
+ if(out.length>300||out.reduce((s,p)=>s+p.length,0)>60000)throw Error('Use an isolated, smaller drawing.');
+ return out;
+}
+function straight(points,tol){
+ const a=points[0],b=points.at(-1),length=distance(a,b);
+ if(length<tol*3)return false;
+ return points.every(p=>Math.abs(cross(a,b,p))/length<=tol);
+}
+function simplify(points,tol){
+ if(points.length<3)return points;
+ // iterative Douglas–Peucker; closed rings retain their intermediate corners
+ const keep=new Set([0,points.length-1]),stack=[[0,points.length-1]];
+ while(stack.length){
+  const [a,b]=stack.pop(),p=points[a],q=points[b],len=distance(p,q);let max=0,k=-1;
+  for(let i=a+1;i<b;i++){
+   const d=len?Math.abs(cross(p,q,points[i]))/len:distance(p,points[i]);
+   if(d>max){max=d;k=i;}
+  }
+  if(k>=0&&max>tol){keep.add(k);stack.push([a,k],[k,b]);}
+ }
+ return [...keep].sort((a,b)=>a-b).map(i=>points[i]);
+}
+export function digitizePlot(replay,calibration){
+ const {xmin,xmax,ymin,ymax}=calibration;
+ if(![xmin,xmax,ymin,ymax].every(Number.isFinite)||xmax===xmin||ymax===ymin)throw Error('Provide valid distinct axis limits.');
+ const all=strokes(replay),unit=Math.max(1,Math.min(replay.width,replay.height)*.006);
+ const horizontal=[],vertical=[];
+ for(const [i,p] of all.entries()){
+  if(!straight(p,unit*2))continue;
+  const a=p[0],b=p.at(-1);
+  if(Math.abs(a.y-b.y)<=unit*2&&Math.abs(a.x-b.x)>unit*15)horizontal.push({i,a:a.x<b.x?a:b,b:a.x<b.x?b:a});
+  if(Math.abs(a.x-b.x)<=unit*2&&Math.abs(a.y-b.y)>unit*15)vertical.push({i,a:a.y>b.y?a:b,b:a.y>b.y?b:a});
+ }
+ const candidates=[];
+ for(const x of horizontal)for(const y of vertical)if(x.i!==y.i&&distance(x.a,y.a)<unit*4)
+  candidates.push({x,y,area:distance(x.a,x.b)*distance(y.a,y.b)});
+ candidates.sort((a,b)=>b.area-a.area);
+ if(!candidates.length)throw Error('No matching lower-left horizontal/vertical axis pair found.');
+ if(candidates.length>1&&candidates[1].area>candidates[0].area*.8)throw Error('Ambiguous axis pair. Use an isolated chart.');
+ const {x,y}=candidates[0],ox=(x.a.x+y.a.x)/2,oy=(x.a.y+y.a.y)/2,dx=x.b.x-ox,dy=oy-y.b.y;
+ if(!(dx>0&&dy>0))throw Error('Invalid axis geometry.');
+ const curves=[];
+ for(const [i,p] of all.entries()){
+  if(i===x.i||i===y.i||p.length<3)continue;
+  if(!p.every(q=>q.x>=ox-unit&&q.x<=x.b.x+unit&&q.y<=oy+unit&&q.y>=y.b.y-unit))continue;
+  const span=Math.max(...p.map(q=>q.x))-Math.min(...p.map(q=>q.x));
+  if(span<dx*.08)continue; // skip small ticks and labels; not full recognition
+  curves.push(p.map(q=>({x:xmin+(q.x-ox)/dx*(xmax-xmin),y:ymin+(oy-q.y)/dy*(ymax-ymin)})));
+ }
+ if(!curves.length)throw Error('No candidate curve within the axes.');
+ const csv=['stroke,x,y',...curves.flatMap((p,i)=>p.map(q=>[i+1,Number(q.x.toPrecision(10)),Number(q.y.toPrecision(10))].join(',')))].join('\n')+'\n';
+ return {content:csv,summary:curves.length+' candidate curve stroke(s), '+curves.reduce((n,p)=>n+p.length,0)+' samples. Linear axis calibration; verify against the original plot.'};
+}
+export function skeletalMol(replay){
+ const all=strokes(replay),unit=Math.max(1,Math.min(replay.width,replay.height)*.008);
+ const nodes=[],edges=[],seen=new Set();
+ const node=p=>{
+  const hits=nodes.map((q,i)=>({i,d:distance(p,q)})).filter(q=>q.d<=unit*1.7);
+  if(hits.length>1)throw Error('Ambiguous atom junction.');
+  if(hits.length)return hits[0].i;
+  nodes.push({...p});return nodes.length-1;
+ };
+ for(const p of all){
+  const simple=simplify(p,unit*.7);
+  if(simple.length<2||simple.length>24)throw Error('Drawing is not a simple skeletal line structure.');
+  for(let i=1;i<simple.length;i++){
+   if(distance(simple[i-1],simple[i])<unit*2)throw Error('Short or ambiguous bond.');
+   const a=node(simple[i-1]),b=node(simple[i]);
+   if(a===b)throw Error('Collapsed bond.');
+   const key=[a,b].sort((a,b)=>a-b).join(':');
+   if(seen.has(key))throw Error('Repeated/double bond is not supported.');
+   seen.add(key);edges.push([a,b]);
+  }
+ }
+ if(nodes.length<2||nodes.length>100||edges.length>120)throw Error('Use one small skeletal molecule.');
+ // Refuse crossings: they are ambiguous without atom/bond recognition.
+ for(let i=0;i<edges.length;i++)for(let j=i+1;j<edges.length;j++){
+  const [a,b]=edges[i],[c,d]=edges[j];
+  if(new Set([a,b,c,d]).size<4)continue;
+  if(cross(nodes[a],nodes[b],nodes[c])*cross(nodes[a],nodes[b],nodes[d])<0 &&
+     cross(nodes[c],nodes[d],nodes[a])*cross(nodes[c],nodes[d],nodes[b])<0)throw Error('Crossing bonds are ambiguous.');
+ }
+ const adjacent=nodes.map(()=>[]);
+ for(const [a,b] of edges){adjacent[a].push(b);adjacent[b].push(a);}
+ if(adjacent.some(a=>a.length>4))throw Error('Invalid carbon valence.');
+ const visited=new Set([0]),queue=[0];for(let i=0;i<queue.length;i++)for(const n of adjacent[queue[i]])if(!visited.has(n)){visited.add(n);queue.push(n);}
+ if(visited.size!==nodes.length)throw Error('Disconnected drawing; labels or multiple bonds are not supported.');
+ const lengths=edges.map(([a,b])=>distance(nodes[a],nodes[b])).sort((a,b)=>a-b),scale=1.5/lengths[Math.floor(lengths.length/2)];
+ const fixed=n=>n.toFixed(4).padStart(10),int=n=>String(n).padStart(3);
+ const lines=['Experimental skeletal candidate','Notes to PDF','',int(nodes.length)+int(edges.length)+'  0  0  0  0            999 V2000'];
+ for(const p of nodes)lines.push(fixed((p.x-nodes[0].x)*scale)+fixed((nodes[0].y-p.y)*scale)+fixed(0)+' C   0  0  0  0  0  0  0  0  0  0  0  0');
+ for(const [a,b] of edges)lines.push(int(a+1)+int(b+1)+'  1  0  0  0  0');
+ lines.push('M  END','');
+ return {content:lines.join('\n'),summary:nodes.length+' candidate carbon atoms, '+edges.length+' single bonds. Assumes an unlabeled carbon skeleton; NOT chemical OCR. Check the structure before use.'};
+}
