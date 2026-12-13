@@ -11,11 +11,14 @@ import {appendHandwritingText} from '../assets/compose.js';
 test('invisible Unicode text is searchable without changing page pixels',async()=>{
  const folder=mkdtempSync(join(tmpdir(),'ink-pdf-'));
  try{
-  const doc=await PDFDocument.create();
-  const p=doc.addPage([300,400]);
+  let doc=await PDFDocument.create();
+  let p=doc.addPage([300,400]);
   p.drawLine({start:{x:20,y:340},end:{x:190,y:350},thickness:2});
   const base=join(folder,'base.pdf'),ink=join(folder,'ink.pdf');
   writeFileSync(base,await doc.save());
+  // pdf-lib content streams can cache their compressed bytes after saving.
+  doc=await PDFDocument.load(readFileSync(base));
+  p=doc.getPage(0);
   doc.registerFontkit(fontkit);
   const bytes=readFileSync(new URL('../assets/Roboto-Regular.ttf',import.meta.url));
   const f=await doc.embedFont(bytes,{subset:true});

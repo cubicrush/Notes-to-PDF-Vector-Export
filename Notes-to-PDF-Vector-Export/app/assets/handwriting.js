@@ -5,7 +5,7 @@ export function inkLines(replay) {
  const all=[];
  for(const item of replay.strokes||[]){
   const s=item.stroke, profile=JSON.stringify(item.geometry?.profile??'');
-  if(!s||/marker|highlight|eraser/i.test(profile)||!Array.isArray(s.points))continue;
+  if(!s||item.geometry?.top_layer||/marker|highlight|eraser/i.test(profile)||!Array.isArray(s.points))continue;
   const pts=s.points.filter(p=>Number.isFinite(p.x)&&Number.isFinite(p.y));
   if(!pts.length||pts.length>20000)continue;
   let x0=Infinity,y0=Infinity,x1=-Infinity,y1=-Infinity;
@@ -24,7 +24,10 @@ export function inkLines(replay) {
  candidates.sort((a,b)=>((b.y1-b.y0)>=typical*.45)-((a.y1-a.y0)>=typical*.45)||a.cy-b.cy);
  for(const s of candidates){
   let best=null, dist=Infinity;
-  for(const r of rows){const d=Math.abs(s.cy-r.cy);if(d<=typical*.85&&d<dist){best=r;dist=d;}}
+  for(const r of rows){const d=Math.abs(s.cy-r.cy);if(d<=typical*(s.y1-s.y0<typical*.45?1.35:.85)&&d<dist){
+    const near=r.strokes.some(t=>s.x0<=t.x1+typical*1.5&&s.x1>=t.x0-typical*1.5);
+    if(s.y1-s.y0>=typical*.45||near){best=r;dist=d;}
+   }}
   if(!best){if(s.y1-s.y0<typical*.2)continue;best={cy:s.cy,n:0,strokes:[]};rows.push(best);}
   if(s.y1-s.y0>=typical*.45){best.cy=(best.cy*best.n+s.cy)/(best.n+1);best.n++;}
   best.strokes.push(s);
@@ -59,7 +62,7 @@ export async function recognizePage(replay, recognize) {
  let failed=0;
  for(const line of lines){
   try{
-   const value=await recognize(line.strokes);
+   const value=await recognize(line.strokes,Math.max(1,line.x1-line.x0),Math.max(1,line.y1-line.y0));
    if(typeof value==='string'&&value.trim())results.push({...line,strokes:undefined,text:value.trim()});
    else failed++;
   }catch{failed++;}

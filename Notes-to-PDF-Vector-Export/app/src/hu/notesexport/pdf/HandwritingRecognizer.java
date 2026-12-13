@@ -9,6 +9,8 @@ import com.google.mlkit.vision.digitalink.recognition.DigitalInkRecognitionModel
 import com.google.mlkit.vision.digitalink.recognition.DigitalInkRecognizer;
 import com.google.mlkit.vision.digitalink.recognition.DigitalInkRecognizerOptions;
 import com.google.mlkit.vision.digitalink.recognition.Ink;
+import com.google.mlkit.vision.digitalink.recognition.RecognitionContext;
+import com.google.mlkit.vision.digitalink.recognition.WritingArea;
 import org.json.JSONArray;
 import java.util.concurrent.TimeUnit;
 
@@ -40,7 +42,7 @@ final class HandwritingRecognizer implements AutoCloseable {
         } catch (Exception e) { return false; }
     }
 
-    synchronized String recognize(String data) {
+    synchronized String recognize(String data, float width, float height) {
         if (client == null || data == null || data.length() > 2000000) return "";
         try {
             JSONArray strokes = new JSONArray(data);
@@ -63,7 +65,10 @@ final class HandwritingRecognizer implements AutoCloseable {
                 ink.addStroke(stroke.build());
             }
             if (total == 0) return "";
-            return Tasks.await(client.recognize(ink.build()), 15, TimeUnit.SECONDS)
+            if (!Float.isFinite(width) || !Float.isFinite(height) || width <= 0 || height <= 0) return "";
+            RecognitionContext context = RecognitionContext.builder()
+                    .setWritingArea(new WritingArea(width, height)).build();
+            return Tasks.await(client.recognize(ink.build(), context), 15, TimeUnit.SECONDS)
                     .getCandidates().stream().findFirst().map(candidate -> candidate.getText()).orElse("");
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();

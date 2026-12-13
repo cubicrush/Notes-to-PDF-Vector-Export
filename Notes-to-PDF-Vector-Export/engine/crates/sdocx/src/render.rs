@@ -3032,7 +3032,8 @@ fn render_prepared_stroke(svg: &mut Scene, paint: &crate::PreparedStroke<'_>, re
                 .cx(point.x)
                 .cy(point.y)
                 .r(base_width / 2.)
-                .fill(Paint::from_hex(color)),
+                .fill(Paint::from_hex(color))
+                .fill_opacity(decimal(paint.opacity, 6)),
         );
         return;
     }
@@ -3040,26 +3041,59 @@ fn render_prepared_stroke(svg: &mut Scene, paint: &crate::PreparedStroke<'_>, re
         return;
     }
     if let Some(widths) = &paint.segment_widths {
-        for j in 1..paint.points.len() {
-            let p1 = &paint.points[j - 1];
-            let p2 = &paint.points[j];
-            svg.push(
-                Line::new()
-                    .replay_part(replay.then_some(ReplayPart(j + 1)))
-                    .x1(decimal(p1.x, 2))
-                    .y1(decimal(p1.y, 2))
-                    .x2(decimal(p2.x, 2))
-                    .y2(decimal(p2.y, 2))
-                    .stroke(Paint::from_hex(color.as_str()))
-                    .stroke_width(decimal(widths[j - 1], 2))
-                    .line_cap(LineCap::Round),
-            );
+        // Composite a translucent stroke once, not every overlapping round cap.
+        let draw = |svg: &mut Scene| {
+            let mut j = 1;
+            while j < paint.points.len() {
+                let start = j;
+                let width = widths[j - 1];
+                // Merge equal-width segments for ordinary exports. Replay needs
+                // the individual sample boundaries.
+                if !replay {
+                    while j + 1 < paint.points.len()
+                        && (widths[j] * 100.).round() == (width * 100.).round()
+                    {
+                        j += 1;
+                    }
+                }
+                if j == start {
+                    let p1 = &paint.points[j - 1];
+                    let p2 = &paint.points[j];
+                    svg.push(
+                        Line::new()
+                            .replay_part(replay.then_some(ReplayPart(j + 1)))
+                            .x1(decimal(p1.x, 2))
+                            .y1(decimal(p1.y, 2))
+                            .x2(decimal(p2.x, 2))
+                            .y2(decimal(p2.y, 2))
+                            .stroke(Paint::from_hex(color.as_str()))
+                            .stroke_width(decimal(width, 2))
+                            .line_cap(LineCap::Round),
+                    );
+                } else {
+                    svg.push(
+                        vector::polyline(&paint.points[start - 1..=j], false)
+                            .fill(Paint::None)
+                            .stroke(Paint::from_hex(color.as_str()))
+                            .stroke_width(decimal(width, 2))
+                            .line_cap(LineCap::Round)
+                            .line_join(LineJoin::Round),
+                    );
+                }
+                j += 1;
+            }
+        };
+        if paint.opacity < 1. {
+            svg.scope(Group::new().opacity(decimal(paint.opacity, 6)), draw);
+        } else {
+            draw(svg);
         }
     } else {
         svg.push(
             vector::polyline(&paint.points, replay)
                 .fill(Paint::None)
                 .stroke(Paint::from_hex(color.as_str()))
+                .stroke_opacity(decimal(paint.opacity, 6))
                 .stroke_width(decimal(base_width, 2))
                 .line_cap(LineCap::Round)
                 .line_join(LineJoin::Round),
@@ -3080,11 +3114,10 @@ pub struct StrokePaint {
 /// Resolve paint for a default light or dark canvas, without document metadata.
 pub fn stroke_paint(stroke: &Stroke, dark_mode: bool) -> StrokePaint {
     let width = normalized_stroke_width(stroke.pen_width);
-    let pressure = stroke.pressures.len() >= stroke.points.len().saturating_sub(1)
-        && stroke
-            .pressures
-            .iter()
-            .any(|&p| p > PRESSURE_PRESENT_EPSILON);
+    let pressure = !stroke.rendering.as_ref().is_some_and(|r| r.properties.fixed_width)
+        && stroke.points.len() > 1
+        && stroke.pressures.len() >= stroke.points.len().saturating_sub(1)
+        && stroke.pressures.iter().any(|&p| p.is_finite() && p > PRESSURE_PRESENT_EPSILON);
     StrokePaint {
         color: RenderTheme::for_canvas(dark_mode).foreground(stroke.color),
         width,
@@ -3093,7 +3126,13 @@ pub fn stroke_paint(stroke: &Stroke, dark_mode: bool) -> StrokePaint {
                 .pressures
                 .iter()
                 .take(stroke.points.len().saturating_sub(1))
-                .map(|pressure| width * (0.3 + 0.7 * pressure.clamp(0.05, 1.0)))
+                .enumerate()
+                .map(|(i, &pressure)| {
+                    let clamp = |p: f64| if p.is_nan() { 1. } else { p.clamp(0.05, 1.0) };
+                    let start = clamp(pressure);
+                    let end = stroke.pressures.get(i + 1).copied().map_or(start, clamp);
+                    width * (0.3 + 0.7 * (start + end) / 2.)
+                })
                 .collect()
         }),
     }
@@ -3936,6 +3975,15 @@ mod tests {
             .color,
             "#ffffff"
         );
+    }
+
+    #[test]
+    fn interpolates_pressure_at_segment_endpoints() {
+        let mut page = page_with_uncolored_stroke();
+        let stroke = page.strokes_mut().next().unwrap();
+        stroke.pressures = vec![0.2, 0.8];
+        let paint = super::stroke_paint(stroke, false);
+        assert!((paint.segment_widths.unwrap()[0] - paint.width * 0.65).abs() < 1e-9);
     }
 
     #[test]

@@ -168,7 +168,13 @@ pub fn prepare_stroke(stroke: &Stroke, dark_mode: bool) -> PreparedStroke<'_> {
                 ink.opacity,
             )
         } else {
-            (Cow::Borrowed(stroke.points.as_slice()), None, None, 1.)
+            (
+                Cow::Borrowed(stroke.points.as_slice()),
+                None,
+                None,
+                stroke.rendering.as_ref().and_then(|r| r.style.color_argb)
+                    .map_or(1., |argb| f64::from(argb >> 24) / 255.),
+            )
         };
     let profile = stroke
         .rendering

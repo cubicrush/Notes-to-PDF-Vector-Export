@@ -658,8 +658,8 @@ public final class MainActivity extends Activity {
             runOnUiThread(() -> { if (!isDestroyed()) status.setText("Preparing handwriting model…"); });
             return handwriting.prepare(language);
         }
-        @JavascriptInterface public String recognizeInk(String data) {
-            return handwriting.recognize(data);
+        @JavascriptInterface public String recognizeInk(String data, float width, float height) {
+            return handwriting.recognize(data, width, height);
         }
         @JavascriptInterface public void inkProgress(int page, int total) {
             runOnUiThread(() -> { if (!isDestroyed()) status.setText("Recognizing handwriting: page " + page + " of " + total); });

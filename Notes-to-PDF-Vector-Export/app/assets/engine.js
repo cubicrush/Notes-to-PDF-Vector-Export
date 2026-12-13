@@ -36,7 +36,7 @@ export async function convert(bytes, {fontBytes,onRendered,recognizeInk,onInkPro
         if (!(output.bytes instanceof Uint8Array)) throw new Error('PDF generation failed.');
         const affected = output.pages.flatMap((page, index) =>
             diagnosticFields.some(field => page[field]?.length) ? [index + 1] : []);
-        const { diagnostics } = JSON.parse(session.debug('{"kind":"document"}'));
+        const { diagnostics } = info;
         const missingImages = diagnostics.diagnostics.some(issue => issue.code === 'UnresolvedImageMedia');
         if(onRendered)onRendered(output.bytes,info,pageInfo);
         const fixed=await compose(bytes,output.bytes,info,pageInfo,{fontBytes});
@@ -62,7 +62,7 @@ export async function start(bridge) {
             const noteBytes=new Uint8Array(await response.arrayBuffer());
             const enabled=!!language && bridge.prepareInk(language);
             const result = await convert(noteBytes,enabled?{
-                recognizeInk:strokes=>bridge.recognizeInk(JSON.stringify(strokes)),
+                recognizeInk:(strokes,width,height)=>bridge.recognizeInk(JSON.stringify(strokes),width,height),
                 onInkProgress:(page,total)=>bridge.inkProgress(page,total)
             }:{});
             const inkReport=!language?'':!enabled?'Handwriting model unavailable; normal vector PDF created.':

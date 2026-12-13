@@ -410,6 +410,10 @@ impl Svg {
     }
 }
 impl Group {
+    pub fn opacity(mut self, value: impl Into<Numeric>) -> Self {
+        self.0.number("opacity", value, 0.0..=1.0);
+        self
+    }
     pub fn blend(mut self, mode: Blend) -> Self {
         self.0.style("mix-blend-mode", mode.text());
         self

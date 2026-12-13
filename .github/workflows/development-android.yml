@@ -15,6 +15,7 @@ concurrency:
 jobs:
   android:
     name: Android debug APK and tests
+    needs: rust
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     defaults:
@@ -46,6 +47,10 @@ jobs:
             sudo apt-get install -y poppler-utils
           fi
       - uses: gradle/actions/setup-gradle@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: rust-wasm-browser-engine
+          path: Notes-to-PDF-Vector-Export/app/assets
       - name: JavaScript unit tests
         run: node --test app/js-tests/*.test.mjs
       - name: Build and test Android app
@@ -86,6 +91,8 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: wasm-pack@0.15.0
+      - name: Test fallback pressure geometry
+        run: cargo test --locked -p sdocx --lib --features pdf,serde interpolates_pressure_at_segment_endpoints
       - name: Compile Rust WASM engine and browser bindings
         run: wasm-pack build crates/sdocx-wasm --target web --out-dir ../../ci-wasm --out-name sdocx --no-typescript --no-pack --locked
       - uses: actions/upload-artifact@v4

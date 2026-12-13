@@ -25,3 +25,9 @@ test('valid millisecond timestamps are preserved relative to the line',()=>{
  const lines=inkLines({width:600,height:800,strokes:[s]});
  assert.deepEqual(lines[0].strokes[0].map(p=>p[2]),[0,10,25]);
 });
+
+test('passes the writing area in the same units as stroke coordinates',async()=>{
+ let area;
+ await recognizePage({width:600,height:800,strokes:[stroke(10,30)]},(points,w,h)=>{area=[w,h];return 'a';});
+ assert.deepEqual(area,[20,15]);
+});
