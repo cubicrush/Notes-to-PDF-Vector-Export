@@ -103,7 +103,11 @@ export async function compose(note,rendered,info,pages,{alreadyScaled=false,font
  const media=unzipSync(note,{filter:f=>f.name.startsWith('media/')&&!/\.spi$|mediaInfo\.dat$/.test(f.name)}),manifest=info.metadata.media_manifest?.entries||[];
  function asset(id){const matches=manifest.filter(x=>x.bind_id===id);if(matches.length!==1||!media['media/'+matches[0].file_name])throw new Error(`Missing media: ${id}`);return media['media/'+matches[0].file_name];}
  const doc=await PDFDocument.load(rendered,{updateMetadata:false});doc.registerFontkit(fontkit);
- const cardFont=fontBytes?await doc.embedFont(fontBytes,{subset:false}):await doc.embedFont(StandardFonts.Helvetica);
+ let cardFont;
+ async function getCardFont(){
+  if(!cardFont)cardFont=fontBytes?await doc.embedFont(fontBytes,{subset:false}):await doc.embedFont(StandardFonts.Helvetica);
+  return cardFont;
+ }
  const body=info.note?.body,images=new Map(),keys=new Set(),placed=new Map(),sources=new Map();
  for(const span of body?.object_spans||[]){const im=span.content?.Image;if(!im)continue;if(!images.has(im.media_id)){const bytes=asset(im.media_id);images.set(im.media_id,bytes[0]===255&&bytes[1]===216?await doc.embedJpg(bytes):await doc.embedPng(bytes));}
  const found=(body.text_sections||[]).map((s,i)=>({s,i})).filter(({s})=>s.start_utf16<=span.text_index_utf16&&span.text_index_utf16<s.start_utf16+s.length_utf16);if(found.length!==1)throw new Error('The image page could not be identified.');const i=found[0].i;if(!placed.has(i))placed.set(i,[]);placed.get(i).push({...im,bbox:{...im.bbox}});}
@@ -148,8 +152,9 @@ export async function compose(note,rendered,info,pages,{alreadyScaled=false,font
   const scale=width/w;
   for(const im of placed.get(i)||[]){if(im.rotation_degrees)throw new Error('Rotated inline image.');const b=im.bbox,img=images.get(im.media_id),x=b.x_min*scale,y=height-b.y_max*scale,bw=(b.x_max-b.x_min)*scale,bh=(b.y_max-b.y_min)*scale;
    p.pushOperators(pushGraphicsState(),rectangle(x,y,bw,bh),clip(),endPath());if(im.crop_rect){const [l,t,r,bot]=im.crop_rect,cw=r-l,ch=bot-t;if(cw<=0||ch<=0)throw new Error('Invalid image crop.');p.drawImage(img,{x:x-l*bw/cw,y:y-(img.height-bot)*bh/ch,width:img.width*bw/cw,height:img.height*bh/ch});}else p.drawImage(img,{x,y,width:bw,height:bh});p.pushOperators(popGraphicsState());report.bodyImages.push({page:i+1,id:im.media_id,bbox:im.bbox});}
-  for(const c of pi.webCards||[]){await drawCard(doc,p,c,asset,scale,height,cardFont);report.cards.push(i+1);}
+  for(const c of pi.webCards||[]){await drawCard(doc,p,c,asset,scale,height,await getCardFont());report.cards.push(i+1);}
   const moved=movedBody.get(i);if(moved?.layout){
+   const cardFont=await getCardFont();
    const l=moved.layout,size=l.fontSize*scale,baseline=height-l.baseline*scale;let x=l.x*scale;
    for(const char of l.text){p.drawText(char,{x,y:baseline,size,font:cardFont,color:rgb(l.color[0]/255,l.color[1]/255,l.color[2]/255),opacity:l.color[3]/255});x+=Math.floor(nativeFont.glyphForCodePoint(char.codePointAt(0)).advanceWidth/nativeFont.unitsPerEm*1000)*size/1000;}
    const underlineWidth=nativeFont.layout(l.text).positions.reduce((n,p)=>n+p.xAdvance,0)/nativeFont.unitsPerEm*size;
