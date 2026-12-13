@@ -6,6 +6,7 @@ import { finishPdf, mergePdfs, editPdf } from './pdf-tools.js';
 import { digitizePlot, skeletalMol, relabelMol } from './ink-analysis.js';
 import { analyzePlotCsv, studyNotes } from './science-tools.js';
 import { extractStoredLatex, exportSourceSvg } from './source-exports.js';
+import { recognizeGrid, spreadsheetBytes } from './table-tools.js';
 
 const diagnosticFields = [
     'text_diagnostics', 'object_diagnostics', 'geometry_diagnostics',
@@ -141,6 +142,14 @@ export async function start(bridge) {
             let result;
             if(kind==='tex')result=extractStoredLatex(request,page-1);
             else if(kind==='svg')result=exportSourceSvg(request,page-1);
+            else if(kind==='xlsx'){
+                if(!calibration.language||!bridge.prepareInk(calibration.language))throw Error('Handwriting model unavailable.');
+                const grid=await recognizeGrid(request({kind:'replay',page:page-1}),calibration,(strokes,w,h)=>bridge.recognizeInk(JSON.stringify(strokes),w,h),()=>false,(done,total)=>onProgress('Recognizing table cells',done,total));
+                const bytes=spreadsheetBytes(grid.values);let binary='';
+                for(let at=0;at<bytes.length;at+=16384)binary+=String.fromCharCode(...bytes.subarray(at,at+16384));
+                const preview=grid.values.slice(0,8).map(row=>row.map(s=>s.slice(0,70)).join(' | ')).join('\n');
+                result={content:btoa(binary),summary:grid.recognized+' recognized cells; '+grid.failed+' failed, '+grid.skipped+' boundary/grid strokes skipped. Review the XLSX before use.\n\n'+preview};
+            }
             else {
                 const replay=request({kind:'replay',page:page-1});
                 result=kind==='csv'?digitizePlot(replay,calibration):skeletalMol(replay,{multipleBonds:calibration?.multipleBonds===true});

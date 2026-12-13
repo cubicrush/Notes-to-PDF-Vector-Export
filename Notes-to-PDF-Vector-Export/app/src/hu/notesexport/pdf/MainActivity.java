@@ -296,6 +296,7 @@ public final class MainActivity extends Activity {
                         case "/Roboto-Regular.ttf": return asset("Roboto-Regular.ttf", "font/ttf", null);
                         case "/fflate.js": return asset("fflate.js", "text/javascript", "utf-8");
                         case "/engine.js": return asset("engine.js", "text/javascript", "utf-8");
+                        case "/table-tools.js": return asset("table-tools.js", "text/javascript", "utf-8");
                         case "/source-exports.js": return asset("source-exports.js", "text/javascript", "utf-8");
                         case "/science-tools.js": return asset("science-tools.js", "text/javascript", "utf-8");
                         case "/ink-analysis.js": return asset("ink-analysis.js", "text/javascript", "utf-8");
@@ -555,7 +556,7 @@ public final class MainActivity extends Activity {
     private void chooseAnalysis(){
         if(!ready||busy||note==null||!vectorUnlocked)return;
         new AlertDialog.Builder(this).setTitle(tr("Experimental drawing tools","Kísérleti rajzfeldolgozás"))
-            .setItems(new String[]{tr("Calibrated chart → CSV","Kalibrált diagram → CSV"),tr("Unlabeled carbon skeleton → MOL","Jelöletlen szénváz → MOL"),tr("Stored formulas → LaTeX","Tárolt képletek → LaTeX"),tr("Source page → SVG","Forrásoldal → SVG")},(d,w)->analysisParameters(new String[]{"csv","mol","tex","svg"}[w])).show();
+            .setItems(new String[]{tr("Calibrated chart → CSV","Kalibrált diagram → CSV"),tr("Unlabeled carbon skeleton → MOL","Jelöletlen szénváz → MOL"),tr("Stored formulas → LaTeX","Tárolt képletek → LaTeX"),tr("Source page → SVG","Forrásoldal → SVG"),tr("Calibrated handwritten table → Excel","Kalibrált kézírásos táblázat → Excel")},(d,w)->analysisParameters(new String[]{"csv","mol","tex","svg","xlsx"}[w])).show();
     }
     private void analysisParameters(String kind){
         LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);form.setPadding(dp(20),dp(8),dp(20),dp(8));
@@ -574,8 +575,15 @@ public final class MainActivity extends Activity {
         android.widget.CheckBox multiple=new android.widget.CheckBox(this);
         multiple.setText(tr("Experimental parallel double/triple bonds","Kísérleti párhuzamos kettős/hármas kötések"));
         if(kind.equals("mol"))add(form,multiple,4);
+        android.widget.EditText grid=new android.widget.EditText(this),bounds=new android.widget.EditText(this);
+        grid.setSingleLine(true);grid.setText("3,4");bounds.setSingleLine(true);bounds.setText("10,10,90,90");
+        if(kind.equals("xlsx")){
+            add(form,text(tr("Rows, columns (max 100 cells)","Sorok, oszlopok (maximum 100 cella)"),14,INK,false),4);add(form,grid,0);
+            add(form,text(tr("Table bounds in page percentages: left, top, right, bottom","Táblázat határai az oldal %-ában: bal, felső, jobb, alsó"),14,INK,false),4);add(form,bounds,0);
+        }
         String warning=kind.equals("csv")?tr("Use an isolated chart. Automatic calibration requires straight axes meeting at the lower-left. Logarithmic limits must be positive. Verify candidate curves.","Különálló diagramot használj. Automatikus kalibrációhoz egyenes, bal alul találkozó tengelyek szükségesek. Logaritmikus határok pozitívak legyenek. Ellenőrizd a jelölt görbéket."):
             tr("Use an isolated unlabeled carbon skeleton. Parallel-bond detection is optional and experimental; atom labels, charges and stereochemistry are not recognized. Verify every bond.","Különálló, jelöletlen szénvázat használj. A párhuzamos többszörös kötések felismerése opcionális és kísérleti; atomjelölés, töltés és sztereokémia nem felismerhető. Ellenőrizd minden kötést.");
+        if(kind.equals("xlsx"))warning=tr("Equal-sized cells only. Select the handwriting language beforehand. Grid lines and boundary-crossing strokes are skipped; review recognition results.","Csak egyforma méretű cellák. Előzetesen válaszd ki a kézírás nyelvét. A rácsvonalak és cellahatáron átnyúló vonások kimaradnak; ellenőrizd az eredményt.");
         if(kind.equals("tex"))warning=tr("Exports existing Samsung Formula LaTeX metadata, not arbitrary handwriting OCR.","A Samsung Formula objektumok meglévő LaTeX-adatait exportálja, nem általános képlet-OCR.");
         if(kind.equals("svg"))warning=tr("Native vector page output. Some PDF-specific corrections are not applied.","Natív vektoros oldalkimenet. Bizonyos PDF-specifikus korrekciók nem érvényesülnek.");
         add(form,text(warning,13,MUTED,false),6);
@@ -598,6 +606,15 @@ public final class MainActivity extends Activity {
                     }
                 }
                 if(kind.equals("mol"))cal.put("multipleBonds",multiple.isChecked());
+                if(kind.equals("xlsx")){
+                    if(handwritingLanguage.isEmpty()){page.setError(tr("Enable handwriting recognition first.","Először engedélyezd a kézírás-felismerést."));return;}
+                    String[] rc=grid.getText().toString().split(","),bb=bounds.getText().toString().split(",");
+                    if(rc.length!=2||bb.length!=4)throw new IllegalArgumentException();
+                    int rows=Integer.parseInt(rc[0].trim()),cols=Integer.parseInt(rc[1].trim());
+                    if(rows<1||cols<1||(long)rows*cols>100)throw new IllegalArgumentException();
+                    org.json.JSONArray border=new org.json.JSONArray();for(String s:bb){double n=Double.parseDouble(s.trim());if(!Double.isFinite(n)||n<0||n>100)throw new IllegalArgumentException();border.put(n);}
+                    cal.put("rows",rows);cal.put("cols",cols);cal.put("bounds",border);cal.put("language",handwritingLanguage);
+                }
                 dialog.dismiss();busy=true;analysisContent="";status.setText(tr("Analyzing drawing…","Rajz elemzése…"));updateButtons();
                 engine.evaluateJavascript("globalThis.analyzeInk("+org.json.JSONObject.quote(kind)+","+p+","+cal+")",null);
             }catch(Exception e){page.setError(tr("Check page number and axis limits.","Ellenőrizd az oldalszámot és a tengelyhatárokat."));}
@@ -618,14 +635,14 @@ public final class MainActivity extends Activity {
             ScrollView scroll=new ScrollView(this);scroll.addView(panel);review.setView(scroll);
             review.setNeutralButton(tr("Edit atoms","Atomok szerkesztése"),(d,w)->editAtomLabels(content));
         }else {
-            review.setMessage(summary+"\n\n"+content.substring(0,Math.min(1800,content.length())));
+            review.setMessage(kind.equals("xlsx")?summary:summary+"\n\n"+content.substring(0,Math.min(1800,content.length())));
             if(kind.equals("csv"))review.setNeutralButton(tr("Analyze data","Adatok kiértékelése"),(d,w)->{
                 busy=true;updateButtons();engine.evaluateJavascript("globalThis.analyzePlotData("+org.json.JSONObject.quote(content)+")",null);
             });
         }
         review.setNegativeButton(android.R.string.cancel,null).setPositiveButton(tr("Export candidate","Jelölt exportálása"),(d,w)->{
                 destinationOpen=true;updateButtons();
-                startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).setType(kind.equals("csv")?"text/csv":kind.equals("mol")?"chemical/x-mdl-molfile":kind.equals("tsv")?"text/tab-separated-values":kind.equals("svg")?"image/svg+xml":kind.equals("tex")?"application/x-tex":"text/markdown")
+                startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).setType(kind.equals("csv")?"text/csv":kind.equals("mol")?"chemical/x-mdl-molfile":kind.equals("tsv")?"text/tab-separated-values":kind.equals("svg")?"image/svg+xml":kind.equals("tex")?"application/x-tex":kind.equals("xlsx")?"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet":"text/markdown")
                     .addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,"drawing-candidate."+kind),SAVE_ANALYSIS);
             }).show();
     }
@@ -645,10 +662,10 @@ public final class MainActivity extends Activity {
             }).show();
     }
     private void writeAnalysis(Uri dest){
-        String content=analysisContent;analysisContent="";busy=true;updateButtons();
+        String content=analysisContent,format=analysisFormat;analysisContent="";busy=true;updateButtons();
         io.execute(()->{
             boolean ok=false;
-            try(OutputStream out=getContentResolver().openOutputStream(dest,"wt")){if(out==null)throw new IOException();out.write(content.getBytes(java.nio.charset.StandardCharsets.UTF_8));ok=true;}catch(Exception ignored){}
+            try(OutputStream out=getContentResolver().openOutputStream(dest,"wt")){if(out==null)throw new IOException();out.write(format.equals("xlsx")?Base64.decode(content,Base64.DEFAULT):content.getBytes(java.nio.charset.StandardCharsets.UTF_8));ok=true;}catch(Exception ignored){}
             final boolean saved=ok;runOnUiThread(()->{if(!isDestroyed()){busy=false;updateButtons();status.setText(saved?tr("Candidate saved.","Jelölt mentve."):tr("Save failed.","A mentés sikertelen."));}});
         });
     }
@@ -719,6 +736,7 @@ public final class MainActivity extends Activity {
         switch(phase){
             case "Inspecting pages": localized=tr(phase,"Oldalak vizsgálata");break;
             case "Recognizing handwriting": localized=tr(phase,"Kézírás felismerése");break;
+            case "Recognizing table cells": localized=tr(phase,"Táblázatcellák felismerése");break;
             case "Rendering PDF": localized=tr(phase,"PDF renderelése");break;
             case "Composing PDF": localized=tr(phase,"PDF összeállítása");break;
             case "Merging PDFs": localized=tr(phase,"PDF-ek egyesítése");break;
@@ -1077,7 +1095,7 @@ public final class MainActivity extends Activity {
         }
 
         @JavascriptInterface public void analysisResult(String kind,String content,String summary) {
-            if (!(kind.equals("csv") || kind.equals("mol") || kind.equals("md") || kind.equals("tsv") || kind.equals("tex") || kind.equals("svg")) || content.length()>2000000) { content=""; summary="Invalid analysis output."; }
+            if (!(kind.equals("csv") || kind.equals("mol") || kind.equals("md") || kind.equals("tsv") || kind.equals("tex") || kind.equals("svg") || kind.equals("xlsx")) || content.length()>2000000) { content=""; summary="Invalid analysis output."; }
             final String output=content, message=summary;
             runOnUiThread(() -> showAnalysis(kind,output,message));
         }
