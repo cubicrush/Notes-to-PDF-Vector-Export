@@ -35,6 +35,8 @@ const MAX_PNG_DECODED_BYTES: usize = 64 * 1024 * 1024;
 #[non_exhaustive]
 pub struct PdfOptions {
     pub dpi: f32,
+    /// Request validated PDF/A-2b serialization. Do not post-process this output.
+    pub archival_pdfa2b: bool,
     pub font_database: Arc<fontdb::Database>,
     pub native_font_names: Option<NativeFontNameConfig>,
     retained_fonts: Option<FontBook>,
@@ -44,6 +46,7 @@ impl PdfOptions {
     pub fn new(font_database: Arc<fontdb::Database>) -> Self {
         Self {
             dpi: 96.0,
+            archival_pdfa2b: false,
             font_database,
             native_font_names: None,
             retained_fonts: None,
@@ -53,6 +56,7 @@ impl PdfOptions {
     pub fn from_font_book(fonts: &FontBook) -> Self {
         Self {
             dpi: 96.0,
+            archival_pdfa2b: false,
             font_database: fonts.database(),
             native_font_names: fonts.native_name_config().cloned(),
             retained_fonts: Some(fonts.clone()),
@@ -335,7 +339,14 @@ fn render_pages_pdf_with_progress<'a>(
         select_fallback,
     } = physical_families.usvg_resolver();
     let data_resolver = usvg::ImageHrefResolver::default_data_resolver();
-    let mut pdf = PdfDocument::new();
+    let mut pdf = if options.archival_pdfa2b {
+        let configuration = krilla::configure::ConfigurationBuilder::new()
+            .with_archival_validator(krilla::configure::Archival::A2_B)
+            .finish().map_err(|e| PdfError::Conversion(format!("{e:?}")))?;
+        PdfDocument::new_with(krilla::SerializeSettings {
+            configuration, ..Default::default()
+        })
+    } else { PdfDocument::new() };
     let mut painter = NativePdfPainter::new(options.dpi);
     let mut tags = TagTree::default();
     let mut page_count = 0;

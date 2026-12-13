@@ -208,6 +208,9 @@ struct Cli {
     #[arg(long, value_parser = parse_pdf_dpi, help = "SVG units per inch for PDF physical page size (default: 96)")]
     pdf_dpi: Option<f32>,
 
+    #[arg(long, help = "Experimental PDF/A-2b archive export using built-in validation; independently validate the result")]
+    pdfa2b: bool,
+
     #[arg(
         long,
         value_name = "RANGE",
@@ -372,6 +375,10 @@ fn main() {
         eprintln!("Error: --pdf-dpi applies to PDF output; use -f pdf or a .pdf output path");
         std::process::exit(1);
     }
+    if cli.pdfa2b && (format != Format::Pdf || !cli.font_files.is_empty()) {
+        eprintln!("Error: --pdfa2b requires PDF output and bundled embeddable fonts only");
+        std::process::exit(1);
+    }
     let fonts = load_fonts(&cli.font_files).unwrap_or_else(|error| {
         eprintln!("Error: {error}");
         std::process::exit(1);
@@ -393,6 +400,7 @@ fn main() {
 
     if format == Format::Pdf {
         let mut options = sdocx::PdfOptions::from_font_book(&fonts);
+        options.archival_pdfa2b = cli.pdfa2b;
         if let Some(dpi) = cli.pdf_dpi {
             options.dpi = dpi;
         }

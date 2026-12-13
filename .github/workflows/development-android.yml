@@ -61,6 +61,16 @@ jobs:
           /usr/bin/time -v -o native-reference/timing.txt target/release/sdocx-cli crates/sdocx/tests/fixtures/native_body_table.sdocx -o native-reference/fixture.pdf
           test -s native-reference/fixture.pdf
           wc -c native-reference/fixture.pdf > native-reference/size.txt
+      - name: Attempt archival PDF/A-2b fixture export
+        run: |
+          if target/release/sdocx-cli crates/sdocx/tests/fixtures/native_body_table.sdocx --pdfa2b -o native-reference/archive-candidate.pdf > native-reference/archive.log 2>&1; then
+            test -s native-reference/archive-candidate.pdf
+            echo "Built-in PDF/A validator accepted output; independent validation required."
+          else
+            cat native-reference/archive.log
+            echo "Archive export rejected; normal renderer remains unaffected."
+            rm -f native-reference/archive-candidate.pdf
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: native-reference-benchmark
