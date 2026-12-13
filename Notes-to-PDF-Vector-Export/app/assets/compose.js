@@ -118,8 +118,31 @@ export function appendHandwritingText(p,lines,f,chars,scale,height){
  return count;
 }
 
+// Conservative native rendering path: never run paginated-note repair heuristics
+// on a scrolling note or on a background whose geometry is not understood.
+export async function composeNative(rendered,pages,{fontBytes,reason}={}){
+ const doc=await PDFDocument.load(rendered,{updateMetadata:false});
+ doc.registerFontkit(fontkit);
+ let font,chars,count=0;
+ for(let i=0;i<doc.getPageCount();i++){
+  const p=doc.getPage(i),{width:w,height:h}=p.getSize();
+  if(!(w>0&&h>0&&Number.isFinite(w)&&Number.isFinite(h)))throw Error('Invalid native page dimensions.');
+  // PDF viewers generally impose a 14400pt page edge limit. Scale long
+  // pages uniformly; do not cut text, strokes, or images into pieces.
+  const scale=Math.min(600/w,14400/h),width=w*scale,height=Math.max(1,Math.floor(h*scale));
+  p.scaleContent(scale,scale);p.translateContent(0,height-h*scale);
+  p.setSize(width,height);p.setCropBox(0,0,width,height);
+  const pi=pages[i],sourceWidth=Number(pi?.header?.width);
+  if(fontBytes&&sourceWidth>0&&pi.handwriting?.length){
+   if(!font){font=await doc.embedFont(fontBytes,{subset:true});chars=new Set(font.getCharacterSet());}
+   count+=appendHandwritingText(p,pi.handwriting,font,chars,width/sourceWidth,height);
+  }
+ }
+ return {bytes:await doc.save(),report:{pages:doc.getPageCount(),handwritingLines:count,nativeFallback:reason||'Native rendering'}};
+}
+
 export async function compose(note,rendered,info,pages,{alreadyScaled=false,fontBytes}={}){
- if(info.metadata.page_mode!==0)throw new Error('This version requires a note with separate pages.');
+ if(info.metadata.page_mode!==0)return composeNative(rendered,pages,{fontBytes,reason:'Continuous or unknown page layout: native rendering used.'});
  const media=unzipSync(note,{filter:f=>f.name.startsWith('media/')&&!/\.spi$|mediaInfo\.dat$/.test(f.name)}),manifest=info.metadata.media_manifest?.entries||[];
  function asset(id){const matches=manifest.filter(x=>x.bind_id===id);if(matches.length!==1||!media['media/'+matches[0].file_name])throw new Error(`Missing media: ${id}`);return media['media/'+matches[0].file_name];}
  const doc=await PDFDocument.load(rendered,{updateMetadata:false});doc.registerFontkit(fontkit);

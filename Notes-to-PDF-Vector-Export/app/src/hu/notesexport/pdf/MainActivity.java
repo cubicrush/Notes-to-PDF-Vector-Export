@@ -206,7 +206,7 @@ public final class MainActivity extends Activity {
         indexButton = button(tr("Add recognized text to local search", "Felismert szöveg hozzáadása a helyi keresőhöz"), false);
         indexButton.setOnClickListener(v -> indexText()); add(card, indexButton, 8);
         cancelButton = button(tr("Cancel conversion", "Konvertálás megszakítása"), false);
-        cancelButton.setOnClickListener(v -> { cancelled = true; status.setText(tr("Cancelling after current step…", "Megszakítás az aktuális lépés után…")); updateButtons(); }); add(card, cancelButton, 8);
+        cancelButton.setOnClickListener(v -> { cancelled = true; ConversionService.cancelRequested = true; status.setText(tr("Cancelling after current step…", "Megszakítás az aktuális lépés után…")); updateButtons(); }); add(card, cancelButton, 8);
         progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         progress.setIndeterminate(true);
         progress.setIndeterminateTintList(ColorStateList.valueOf(GREEN));
@@ -219,6 +219,10 @@ public final class MainActivity extends Activity {
         mergeButton.setOnClickListener(v -> pickPdfs()); add(column, mergeButton, 12);
         searchButton = button(tr("Search local note index", "Keresés a helyi jegyzetindexben"), false);
         searchButton.setOnClickListener(v -> searchIndex()); add(column, searchButton, 8);
+        if (Build.VERSION.SDK_INT >= 33) {
+            Button notifications = button(tr("Enable background progress notifications", "Háttérfolyamat-értesítések engedélyezése"), false);
+            notifications.setOnClickListener(v -> requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 104)); add(column, notifications, 8);
+        }
         add(column, text("Vector export preserves supported pen strokes and embedded image resolution. Some note elements may render differently.", 15, MUTED, false), 18);
         add(column, text("Conversion happens on your device.", 15, MUTED, false), 8);
         add(column, text("How to use", 21, INK, true), 22);
@@ -313,7 +317,7 @@ public final class MainActivity extends Activity {
                 if (!converted) {
                     bridge.discard();
                     generation++;
-                    busy = false; cancellable = false; merging = false; mergeInputs = Collections.emptyList(); recognizedText = "[]";
+                    busy = false; cancellable = false; merging = false; mergeInputs = Collections.emptyList(); recognizedText = "[]"; ConversionService.stop(MainActivity.this);
                 }
                 setupEngine();
                 updateButtons();
@@ -345,7 +349,7 @@ public final class MainActivity extends Activity {
         textButton.setEnabled(converted && idle && !recognizedText.equals("[]"));
         indexButton.setEnabled(textButton.isEnabled());
         cancelButton.setVisibility(cancellable && busy ? View.VISIBLE : View.GONE);
-        cancelButton.setEnabled(cancellable && busy && !cancelled);
+        cancelButton.setEnabled(cancellable && busy && !isConversionCancelled());
         imageExport.setEnabled(idle && note != null);
         vectorExport.setEnabled(idle && note != null);
         boolean entitled = vectorUnlocked;
@@ -456,7 +460,7 @@ public final class MainActivity extends Activity {
         if (vector && !vectorUnlocked) return;
         bridge.discard(); generation++;
         vectorMode = vector; busy = true; converted = false;
-        cancelled = false; cancellable = true; merging = false; recognizedText = "[]"; currentPhase = "";
+        cancelled = false; cancellable = true; merging = false; recognizedText = "[]"; currentPhase = ""; ConversionService.start(this);
         progress.setIndeterminate(true);
         pdfName = displayName(note).replaceFirst("(?i)\\.sdocx$", "") + (vector ? "-vector.pdf" : "-image.pdf");
         status.setText("Converting note…"); updateButtons();
@@ -464,8 +468,8 @@ public final class MainActivity extends Activity {
     }
 
     private void conversionFinished() {
-        if (cancelled) { cancelFinished(); return; }
-        if (vectorMode) { converted = true; busy = false; cancellable = false; save.setText(merging ? tr("Save merged PDF", "Egyesített PDF mentése") : tr("Save vector PDF", "Vektoros PDF mentése")); merging = false; mergeInputs = Collections.emptyList(); updateButtons(); status.setText(renderedStatus); return; }
+        if (isConversionCancelled()) { cancelFinished(); return; }
+        if (vectorMode) { converted = true; busy = false; cancellable = false; ConversionService.stop(this); save.setText(merging ? tr("Save merged PDF", "Egyesített PDF mentése") : tr("Save vector PDF", "Vektoros PDF mentése")); merging = false; mergeInputs = Collections.emptyList(); updateButtons(); status.setText(renderedStatus); return; }
         File source = stagedPdf;
         int job = generation;
         status.setText("Preparing image PDF…");
@@ -474,20 +478,20 @@ public final class MainActivity extends Activity {
             File target = null;
             try {
                 target = File.createTempFile("note-", ".pdf", getCacheDir());
-                RasterPdf.convert(source, target, () -> cancelled, (done,total) -> runOnUiThread(() -> showProgress("Preparing image PDF",done,total)));
+                RasterPdf.convert(source, target, this::isConversionCancelled, (done,total) -> runOnUiThread(() -> showProgress("Preparing image PDF",done,total)));
                 File result = target;
                 runOnUiThread(() -> {
                     if (isDestroyed() || job != generation) { result.delete(); return; }
-                    if (cancelled) { result.delete(); cancelFinished(); setupEngine(); return; }
-                    source.delete(); stagedPdf = result; converted = true; busy = false; cancellable = false;
+                    if (isConversionCancelled()) { result.delete(); cancelFinished(); setupEngine(); return; }
+                    source.delete(); stagedPdf = result; converted = true; busy = false; cancellable = false; ConversionService.stop(this);
                     save.setText(tr("Save image PDF","Képes PDF mentése")); setupEngine(); updateButtons(); status.setText(renderedStatus);
                 });
             } catch (IOException | RuntimeException | OutOfMemoryError error) {
                 if (target != null) target.delete();
                 runOnUiThread(() -> {
                     if (isDestroyed() || job != generation) return;
-                    if (cancelled) { cancelFinished(); setupEngine(); return; }
-                    bridge.discard(); busy = false; converted = false; cancellable = false;
+                    if (isConversionCancelled()) { cancelFinished(); setupEngine(); return; }
+                    bridge.discard(); busy = false; converted = false; cancellable = false; ConversionService.stop(this);
                     setupEngine(); updateButtons(); status.setText("Image export failed. Try a smaller note. Your original note is unchanged.");
                 });
             }
@@ -527,13 +531,15 @@ public final class MainActivity extends Activity {
             .setNegativeButton(android.R.string.cancel,null).setPositiveButton("OK",(d,w)->{
                 bridge.discard(); generation++; note=null; vectorUnlocked=false; recognizedText="[]";
                 merging=true; mergeInputs=Collections.unmodifiableList(list); vectorMode=true; cancelled=false; cancellable=true; busy=true; converted=false;
-                currentPhase=""; progress.setIndeterminate(true); pdfName="Merged.pdf"; fileLabel.setText(tr("Selected PDF files","Kiválasztott PDF-ek"));
+                currentPhase=""; ConversionService.start(this); progress.setIndeterminate(true); pdfName="Merged.pdf"; fileLabel.setText(tr("Selected PDF files","Kiválasztott PDF-ek"));
                 status.setText(tr("Merging PDFs…","PDF-ek egyesítése…")); updateButtons();
                 engine.evaluateJavascript("globalThis.mergeSelectedPdfs("+list.size()+","+bookmarks+")",null);
             }).show();
     }
+    private boolean isConversionCancelled(){return cancelled || ConversionService.cancelRequested;}
     private void showProgress(String phase,int done,int total) {
-        if(isDestroyed()||!busy||cancelled)return;
+        if(isDestroyed()||!busy||isConversionCancelled())return;
+        ConversionService.update(phase,done,total);
         long now=android.os.SystemClock.elapsedRealtime();
         if(!phase.equals(currentPhase)){currentPhase=phase;phaseStart=now;}
         if(total<=0){progress.setIndeterminate(true);status.setText(phase+"…");return;}
@@ -543,7 +549,7 @@ public final class MainActivity extends Activity {
         status.setText(phase+": "+done+"/"+total+eta);
     }
     private void cancelFinished() {
-        bridge.discard(); recognizedText="[]"; merging=false; mergeInputs=Collections.emptyList(); busy=false; cancellable=false; converted=false;
+        ConversionService.stop(this); bridge.discard(); recognizedText="[]"; merging=false; mergeInputs=Collections.emptyList(); busy=false; cancellable=false; converted=false;
         progress.setIndeterminate(true); status.setText(tr("Conversion cancelled. Original files unchanged.","Konvertálás megszakítva. Az eredeti fájlok változatlanok.")); updateButtons();
     }
     private void previewPdf() {
@@ -796,7 +802,7 @@ public final class MainActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
-        generation++; cancelled = true;
+        generation++; cancelled = true; ConversionService.stop(this);
         if (ads != null) ads.close();
         if (engine != null) {
             root.removeView(engine);
@@ -840,9 +846,9 @@ public final class MainActivity extends Activity {
             });
         }
 
-        @JavascriptInterface public boolean isCancelled() { return cancelled || isDestroyed(); }
+        @JavascriptInterface public boolean isCancelled() { return isConversionCancelled() || isDestroyed(); }
         @JavascriptInterface public void workProgress(String phase, int done, int total) { runOnUiThread(() -> showProgress(phase,done,total)); }
-        @JavascriptInterface public void setRecognizedText(String value) { if (!cancelled && value != null && value.length() <= 2000000) recognizedText = value; }
+        @JavascriptInterface public void setRecognizedText(String value) { if (!isConversionCancelled() && value != null && value.length() <= 2000000) recognizedText = value; }
         @JavascriptInterface public boolean prepareInk(String language) {
             runOnUiThread(() -> { if (!isDestroyed()) status.setText("Preparing handwriting model…"); });
             return handwriting.prepare(language);
@@ -854,7 +860,7 @@ public final class MainActivity extends Activity {
             runOnUiThread(() -> { if (!isDestroyed()) status.setText("Recognizing handwriting: page " + page + " of " + total); });
         }
         @JavascriptInterface public synchronized boolean begin() {
-            if (cancelled || (!merging && note == null) || stagedPdf != null) return false;
+            if (isConversionCancelled() || (!merging && note == null) || stagedPdf != null) return false;
             try {
                 stagedPdf = File.createTempFile("note-", ".pdf", getCacheDir());
                 stream = new FileOutputStream(stagedPdf);
@@ -866,7 +872,7 @@ public final class MainActivity extends Activity {
         }
 
         @JavascriptInterface public synchronized boolean chunk(String base64) {
-            if (cancelled || stream == null || base64.length() > 32768) return false;
+            if (isConversionCancelled() || stream == null || base64.length() > 32768) return false;
             try {
                 stream.write(Base64.decode(base64, Base64.NO_WRAP));
                 return true;
@@ -886,7 +892,7 @@ public final class MainActivity extends Activity {
             }
             runOnUiThread(() -> {
                 if (isDestroyed()) return;
-                if (cancelled) { cancelFinished(); return; }
+                if (isConversionCancelled()) { cancelFinished(); return; }
                 renderedStatus = pages + " pages ready to save.";
                 if (!handwritingReport.isEmpty()) renderedStatus += "\n" + handwritingReport;
                 if (!affected.isEmpty()) {
@@ -903,8 +909,8 @@ public final class MainActivity extends Activity {
             discard();
             runOnUiThread(() -> {
                 if (isDestroyed()) return;
-                if (cancelled) { cancelFinished(); return; }
-                busy = false; cancellable = false; merging = false; mergeInputs = Collections.emptyList(); recognizedText = "[]";
+                if (isConversionCancelled()) { cancelFinished(); return; }
+                busy = false; cancellable = false; merging = false; mergeInputs = Collections.emptyList(); recognizedText = "[]"; ConversionService.stop(MainActivity.this);
                 updateButtons();
                 progress.setVisibility(View.GONE);
                 status.setText(message);

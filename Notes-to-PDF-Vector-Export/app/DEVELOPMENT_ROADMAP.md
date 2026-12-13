@@ -9,3 +9,5 @@ Implemented first pass:
 - Cooperative cancel and phase-level estimated remaining time; synchronous WASM render cannot be interrupted mid-call. Not a foreground service.
 - English/Hungarian primary controls; remaining dialogs need translation.
 Pending: continuous note fixtures and segmentation, foreground-service lifecycle, semantic TOC, more pen/object parity, chemical and diagram recognition. No claim of completion for these.
+
+Second pass: continuous/unknown page-mode native rendering path and fallback for recognized composition geometry limitations. Preserves native renderer output, scales long pages within PDF limits, reports fidelity caveats. A foreground data-sync service keeps the process prioritized and shows progress/cancel while the Activity is alive; it does not migrate WebView work out of the Activity and cannot recover after process death. Test Home/screen-off and Android 13+ notification permission on hardware. No production release.

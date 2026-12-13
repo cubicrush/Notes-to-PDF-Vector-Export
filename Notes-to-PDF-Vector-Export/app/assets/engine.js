@@ -1,5 +1,5 @@
 import init, { DocumentSession } from './sdocx.js';
-import { compose, decodeCard } from './compose.js';
+import { compose, composeNative, decodeCard } from './compose.js';
 import { unzipSync } from './fflate.js';
 import { recognizePage } from './handwriting.js';
 import { finishPdf, mergePdfs } from './pdf-tools.js';
@@ -45,7 +45,15 @@ export async function convert(bytes, {fontBytes,onRendered,recognizeInk,onInkPro
         if(onRendered)onRendered(output.bytes,info,pageInfo);
         if(cancelled())throw Error('Export cancelled.');
         onProgress?.('Composing PDF',0,0);
-        const fixed=await compose(bytes,output.bytes,info,pageInfo,{fontBytes});
+        let fixed;
+        try{fixed=await compose(bytes,output.bytes,info,pageInfo,{fontBytes});}
+        catch(error){
+            // Preserve the Rust renderer's output rather than aborting on a known
+            // optional JavaScript enhancement. Never suppress arbitrary errors.
+            const message=String(error?.message||error);
+            if(!/^(Multiple PDF backgrounds|The PDF background does not cover|Rotated PDF background|Rotated inline image|Invalid image crop|The image page could not be identified|Missing media:|The page background could not be identified safely)/.test(message))throw error;
+            fixed=await composeNative(output.bytes,pageInfo,{fontBytes,reason:message+' Native rendering used; some elements may differ.'});
+        }
         if(cancelled())throw Error('Export cancelled.');
         return { bytes: fixed.bytes, pages: fixed.report.pages, affected, missingImages, textPages:pageInfo.slice(0,fixed.report.pages).map(p=>(p.handwriting||[]).map(l=>l.text).join('\n')), report:fixed.report, inkCount:fixed.report.handwritingLines||0, inkFailed:inkFailed+Math.max(0,inkCount-(fixed.report.handwritingLines||0)) };
     } finally {
@@ -85,8 +93,7 @@ export async function start(bridge) {
                 onInkProgress:(page,total)=>onProgress('Recognizing handwriting',page,total)}:{})
             });
             const selected=await finishPdf(result.bytes,spec,bookmarks);
-            const inkReport=!language?'':!enabled?'Handwriting model unavailable; normal PDF created.':
-                'Handwriting recognition may contain errors.';
+            const inkReport=[result.report.nativeFallback,!language?'':!enabled?'Handwriting model unavailable; normal PDF created.':'Handwriting recognition may contain errors.'].filter(Boolean).join('\n');
             const selectedText=selected.indexes.map(i=>({page:i+1,text:result.textPages[i]||''})).filter(p=>p.text.trim());
             const encoded=JSON.stringify(selectedText);
             if(encoded.length<=2000000)bridge.setRecognizedText(encoded);

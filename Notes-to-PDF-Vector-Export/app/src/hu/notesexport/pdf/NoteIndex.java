@@ -19,7 +19,7 @@ final class NoteIndex {
         JSONArray all=new JSONArray(prefs(c).getString("notes","[]"));StringBuilder out=new StringBuilder();
         for(int i=0;i<all.length()&&out.length()<12000;i++){
             JSONObject note=all.getJSONObject(i);String text=note.getString("text");
-            int p=text.toLowerCase(Locale.ROOT).indexOf(needle);
+            int p=-1;for(int at=0;at+needle.length()<=text.length();at++){if(text.regionMatches(true,at,needle,0,needle.length())){p=at;break;}}
             if(p>=0)out.append(note.getString("name")).append("\n…").append(text.substring(Math.max(0,p-50),Math.min(text.length(),p+needle.length()+100))).append("…\n\n");
         }
         return out.toString();
