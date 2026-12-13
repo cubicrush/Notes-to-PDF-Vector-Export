@@ -251,8 +251,9 @@ jobs:
           echo no | "$SDK/avdmanager" create avd --force -n notes-ci -k "system-images;android-35;google_apis;x86_64"
           export ANDROID_SDK_ROOT="$ANDROID_HOME"
           export QT_QPA_PLATFORM=offscreen
-          ldd "$ANDROID_HOME/emulator/qemu/linux-x86_64/qemu-system-x86_64" | tee /tmp/emulator-libraries.log
-          if grep -F "not found" /tmp/emulator-libraries.log; then exit 1; fi
+          ldd "$ANDROID_HOME/emulator/qemu/linux-x86_64/qemu-system-x86_64" > /tmp/emulator-libraries.log 2>&1 || true
+          # Bare qemu ldd cannot see the SDK-bundled libraries. The emulator
+          # launcher sets its own search paths; its version/accel checks are authoritative.
           "$ANDROID_HOME/emulator/emulator" -version
           "$ANDROID_HOME/emulator/emulator" -accel-check
           adb start-server
@@ -289,7 +290,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [math, assistant]
+        mode: [math, assistant, semantic]
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     defaults:
@@ -325,16 +326,18 @@ jobs:
         working-directory: Notes-to-PDF-Vector-Export/app
         run: |
           mkdir -p math-report
+          status=0
+          node tools/semantic-model-benchmark.mjs src/debug/assets/ml/models math-report/semantic.json || status=1
+          cat math-report/semantic.json || true
           if [[ "${{ matrix.mode }}" == math ]]; then
-            node tools/math-model-benchmark.mjs src/debug/assets/ml/models math-fixtures/manifest.json math-report/report.json
-            cat math-report/report.json
-            node -e 'const r=require("./math-report/report.json");if(!r.results.some(x=>x.exact))process.exit(1)'
-          else
-            node tools/assistant-model-benchmark.mjs src/debug/assets/ml/models math-report/assistant.json
-            cat math-report/assistant.json
+            node tools/math-model-benchmark.mjs src/debug/assets/ml/models math-fixtures/manifest.json math-report/report.json || status=1
+            cat math-report/report.json || true
+            node -e 'const r=require("./math-report/report.json");if(r.exact!==r.total)process.exit(1)' || status=1
+          elif [[ "${{ matrix.mode }}" == assistant ]]; then
+            node tools/assistant-model-benchmark.mjs src/debug/assets/ml/models math-report/assistant.json || status=1
+            cat math-report/assistant.json || true
           fi
-          node tools/semantic-model-benchmark.mjs src/debug/assets/ml/models math-report/semantic.json
-          cat math-report/semantic.json
+          exit "$status"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

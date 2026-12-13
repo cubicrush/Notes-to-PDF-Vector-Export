@@ -1,0 +1,31 @@
+// Shared, deterministic grayscale preprocessing for the host and Android.
+export function prepareFormulaImage(gray,w,h){
+ if(!Number.isInteger(w)||!Number.isInteger(h)||w<1||h<1||w*h>16000000||gray.length!==w*h)throw Error('Invalid grayscale image.');
+ let l=w,r=-1,t=h,b=-1;
+ for(let y=0;y<h;y++)for(let x=0;x<w;x++)if(gray[y*w+x]<200){l=Math.min(l,x);r=Math.max(r,x);t=Math.min(t,y);b=Math.max(b,y);}
+ if(r<l||b<t)throw Error('Empty formula crop.');
+ const cw=r-l+1,ch=b-t+1,s=Math.min(408/cw,408/ch),dw=Math.max(1,Math.round(cw*s)),dh=Math.max(1,Math.round(ch*s)),ox=Math.floor((448-dw)/2),oy=Math.floor((448-dh)/2);
+ const out=new Uint8ClampedArray(448*448).fill(255);
+ // Bilinear interpolation rather than stretching text to a square.
+ for(let y=0;y<dh;y++)for(let x=0;x<dw;x++){
+  const sx=Math.max(0,Math.min(cw-1,(x+.5)*cw/dw-.5)),sy=Math.max(0,Math.min(ch-1,(y+.5)*ch/dh-.5));
+  const ix=Math.floor(sx),iy=Math.floor(sy),fx=sx-ix,fy=sy-iy,jx=Math.min(cw-1,ix+1),jy=Math.min(ch-1,iy+1);
+  out[(y+oy)*448+x+ox]=(1-fy)*((1-fx)*gray[(t+iy)*w+l+ix]+fx*gray[(t+iy)*w+l+jx])+fy*((1-fx)*gray[(t+jy)*w+l+ix]+fx*gray[(t+jy)*w+l+jx]);
+ }
+ return out;
+}
+export function comparableLatex(value){
+ // Only presentation delimiters and whitespace are ignored. Do not repair
+ // a duplicated variable, omitted symbol, unmatched braces or wrong number.
+ return String(value).trim().replace(/^\\\[([\s\S]*)\\\]$/,'$1').replace(/^\\\(([\s\S]*)\\\)$/,'$1').replace(/^\$\$([\s\S]*)\$\$$/,'$1').replace(/^\$([^$]*)\$$/,'$1').replace(/\s+/g,'');
+}
+export function checkLatexCandidate(value){
+ const t=String(value||'').trim();
+ if(!t||t.length>4000||/[\u0000-\u001f]/.test(t.replace(/\n|\t|\r/g,'')))return {valid:false,reason:'Empty or invalid output'};
+ let depth=0;
+ for(let i=0;i<t.length;i++){if(t[i]==='\\'&&/[{}]/.test(t[i+1]||'')){i++;continue;}if(t[i]==='{')depth++;if(t[i]==='}'&&--depth<0)return {valid:false,reason:'Unbalanced braces'};}
+ if(depth!==0)return {valid:false,reason:'Unbalanced braces'};
+ const tokens=t.match(/\\[a-zA-Z]+|[^\s]/g)||[];
+ if(/(.{3,48})\1{5}/.test(t.replace(/\s+/g,''))||tokens.some((x,i)=>i>=11&&tokens.slice(i-11,i+1).every(v=>v===x)))return {valid:false,reason:'Repetitive decoder output'};
+ return {valid:true,reason:''};
+}

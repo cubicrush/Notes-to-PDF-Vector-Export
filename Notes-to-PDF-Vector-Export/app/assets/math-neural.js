@@ -1,3 +1,4 @@
+import {prepareFormulaImage,checkLatexCandidate} from './math-quality.js';
 // Optional debug model build. No remote inference or remote model loading.
 export async function recognizeNeuralFormula(pixels,onProgress=()=>{}){
  if(!(pixels instanceof Uint8ClampedArray)||pixels.length!==448*448)throw Error('Invalid grayscale formula crop.');
@@ -10,11 +11,11 @@ export async function recognizeNeuralFormula(pixels,onProgress=()=>{}){
  let pipe;
  try{
   onProgress('Loading local formula model');
-  pipe=await pipeline('image-to-text','onnx-community/TexTeller3-ONNX',{device:'wasm',dtype:'q4',local_files_only:true});
+  pipe=await pipeline('image-to-text','onnx-community/TexTeller3-ONNX',{device:'wasm',dtype:'q8',local_files_only:true});
   onProgress('Recognizing formula');
-  const prediction=await pipe(new RawImage(pixels,448,448,1),{max_new_tokens:192,do_sample:false});
+  const prediction=await pipe(new RawImage(prepareFormulaImage(pixels,448,448),448,448,1),{max_new_tokens:128,do_sample:false,num_beams:3,no_repeat_ngram_size:8});
   const content=String(prediction[0]?.generated_text||'').trim();
-  if(!content||content.length>10000||/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(content))throw Error('No usable model output.');
-  return {content:content+'\n',summary:'Local TexTeller3 ONNX q4 candidate. Editable raw LaTeX, never executed. Verify all symbols and structure; handwriting accuracy is not established.'};
+  const quality=checkLatexCandidate(content);if(!quality.valid)throw Error('No reliable model output: '+quality.reason);
+  return {content:content+'\n',summary:'Local TexTeller3 ONNX q8 candidate. Editable raw LaTeX, never executed. Verify all symbols and structure; handwriting accuracy is not established.'};
  }finally{if(pipe)await pipe.dispose();}
 }

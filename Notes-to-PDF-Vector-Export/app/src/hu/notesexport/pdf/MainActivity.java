@@ -354,6 +354,7 @@ public final class MainActivity extends Activity {
                         case "/assistant-neural.js": return asset("assistant-neural.js", "text/javascript", "utf-8");
                         case "/semantic-tools.js": return asset("semantic-tools.js", "text/javascript", "utf-8");
                         case "/semantic-neural.js": return asset("semantic-neural.js", "text/javascript", "utf-8");
+                        case "/math-quality.js": return asset("math-quality.js", "text/javascript", "utf-8");
                         case "/math-neural.js": return asset("math-neural.js", "text/javascript", "utf-8");
                         case "/math-ink.js": return asset("math-ink.js", "text/javascript", "utf-8");
                         case "/table-tools.js": return asset("table-tools.js", "text/javascript", "utf-8");

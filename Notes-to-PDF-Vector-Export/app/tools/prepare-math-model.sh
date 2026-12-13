@@ -9,7 +9,7 @@ mkdir -p "$DEST/models"
 npm install --no-save --no-audit --no-fund @huggingface/transformers@3.8.1
 if [[ "$MODE" == math ]]; then
 mkdir -p "$DEST/models/$MODEL/onnx"
-for f in config.json generation_config.json preprocessor_config.json tokenizer.json tokenizer_config.json special_tokens_map.json added_tokens.json merges.txt vocab.json README.md onnx/encoder_model_q4.onnx onnx/decoder_model_merged_q4.onnx; do
+for f in config.json generation_config.json preprocessor_config.json tokenizer.json tokenizer_config.json special_tokens_map.json added_tokens.json merges.txt vocab.json README.md onnx/encoder_model_quantized.onnx onnx/decoder_model_merged_quantized.onnx; do
   curl --fail --location --retry 3 --connect-timeout 30 --max-time 600 "$BASE/$f" -o "$DEST/models/$MODEL/$f"
   test -s "$DEST/models/$MODEL/$f"
 done
@@ -21,8 +21,11 @@ elif [[ "$MODE" == assistant ]]; then
     curl --fail --location --retry 3 --connect-timeout 30 --max-time 600 "https://huggingface.co/$MODEL/resolve/$REV/$f" -o "$DEST/models/$MODEL/$f"
     test -s "$DEST/models/$MODEL/$f"
   done
+elif [[ "$MODE" == semantic ]]; then
+  MODEL="Xenova/paraphrase-multilingual-MiniLM-L12-v2"
+  REV="2c4055b"
 else
-  echo "Expected math or assistant mode"; exit 1
+  echo "Expected math, assistant or semantic mode"; exit 1
 fi
 EMBED="Xenova/paraphrase-multilingual-MiniLM-L12-v2"
 EMBED_REV="2c4055b"

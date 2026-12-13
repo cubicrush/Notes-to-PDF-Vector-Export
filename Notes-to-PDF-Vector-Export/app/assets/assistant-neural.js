@@ -11,7 +11,7 @@ export async function answerLocalQuestion(query,pages,progress,cancelled){
   progress('Loading local assistant',0,0);
   model=await pipeline('text-generation','onnx-community/Qwen2.5-0.5B-Instruct',{device:'wasm',dtype:'q8',local_files_only:true});
   progress('Generating source-based draft',0,0);
-  const output=await model(messages,{max_new_tokens:128,do_sample:false,return_full_text:false});
+  const output=await model(messages,{max_new_tokens:80,do_sample:false,return_full_text:false});
   const result=reviewedAnswer(output[0]?.generated_text,sources);
   return {content:result.content,summary:'Experimental local model. Source IDs are checked, not factual correctness; the model may hallucinate. Compare every statement with the supplied excerpts.'};
  }finally{if(model)await model.dispose();}
