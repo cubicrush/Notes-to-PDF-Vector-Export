@@ -18,7 +18,7 @@ JNIEXPORT jint JNICALL Java_hu_notesexport_pdf_NativeRenderer_convertNative(
 }
 
 typedef int32_t (*progress_fn)(void *,int32_t,int32_t);
-extern int32_t notes_render_checkpointed(const char *,const char *,const char *,const char *,void *,progress_fn);
+extern int32_t notes_render_checkpointed(const char *,const char *,const char *,const char *,int32_t,void *,progress_fn);
 struct callback_context{JNIEnv *env;jobject callback;jmethodID method;};
 static int32_t report(void *raw,int32_t done,int32_t total){
     struct callback_context *c=raw;
@@ -27,7 +27,7 @@ static int32_t report(void *raw,int32_t done,int32_t total){
     return keep?1:0;
 }
 JNIEXPORT jint JNICALL Java_hu_notesexport_pdf_NativeRenderer_checkpointNative(
-    JNIEnv *env,jclass cls,jstring input,jstring output,jstring selection,jstring dir,jobject callback){
+    JNIEnv *env,jclass cls,jstring input,jstring output,jstring selection,jstring dir,jint workers,jobject callback){
     (void)cls;
     if(!input||!output||!selection||!dir||!callback)return -1;
     jclass type=(*env)->GetObjectClass(env,callback);
@@ -40,7 +40,7 @@ JNIEXPORT jint JNICALL Java_hu_notesexport_pdf_NativeRenderer_checkpointNative(
     s=(*env)->GetStringUTFChars(env,selection,0);if(!s)goto done;
     d=(*env)->GetStringUTFChars(env,dir,0);if(!d)goto done;
     struct callback_context ctx={env,callback,method};
-    result=notes_render_checkpointed(i,o,s,d,&ctx,report);
+    result=notes_render_checkpointed(i,o,s,d,workers,&ctx,report);
 done:
     if(d)(*env)->ReleaseStringUTFChars(env,dir,d);
     if(s)(*env)->ReleaseStringUTFChars(env,selection,s);

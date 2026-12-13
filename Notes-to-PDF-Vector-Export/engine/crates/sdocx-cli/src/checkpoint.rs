@@ -23,6 +23,48 @@ fn valid_page(path:&Path)->bool{
     fs::metadata(path).is_ok_and(|m|m.len()>8&&m.len()<=LIMIT)&&
         Document::load(path).is_ok_and(|d|d.get_pages().len()==1)
 }
+// Only byte-identical leaf streams with no indirect dictionary references
+// qualify. Do not deduplicate page dictionaries, annotations or content streams.
+fn deduplicate_resources(doc:&mut Document)->usize{
+    use std::{collections::HashMap,hash::{Hash,Hasher}};
+    use lopdf::ObjectId;
+    fn has_ref(o:&Object)->bool{
+        match o{
+            Object::Reference(_)=>true,
+            Object::Array(a)=>a.iter().any(has_ref),
+            Object::Dictionary(d)=>d.iter().any(|(_,v)|has_ref(v)),
+            Object::Stream(_)=>true,
+            _=>false
+        }
+    }
+    fn rewrite(o:&mut Object,aliases:&HashMap<ObjectId,ObjectId>){
+        match o{
+            Object::Reference(id)=>{if let Some(target)=aliases.get(id){*id=*target;}},
+            Object::Array(a)=>for v in a{rewrite(v,aliases);},
+            Object::Dictionary(d)=>for (_,v) in d.iter_mut(){rewrite(v,aliases);},
+            Object::Stream(s)=>for (_,v) in s.dict.iter_mut(){rewrite(v,aliases);},
+            _=>{}
+        }
+    }
+    let mut keys:HashMap<u64,Vec<ObjectId>>=HashMap::new();
+    let mut aliases=HashMap::new();
+    for (&id,obj) in &doc.objects{
+        let Object::Stream(s)=obj else{continue};
+        if !s.dict.get(b"Subtype").is_ok_and(|v|v.as_name().is_ok_and(|n|n==b"Image"))&&!s.dict.has(b"Length1"){continue;}
+        if s.dict.iter().any(|(_,v)|has_ref(v)){continue;}
+        let mut h=std::collections::hash_map::DefaultHasher::new();
+        format!("{:?}",s.dict).hash(&mut h);s.content.hash(&mut h);
+        let candidates=keys.entry(h.finish()).or_default();
+        let same=candidates.iter().find(|other| match doc.objects.get(other){
+            Some(Object::Stream(t))=>s.content==t.content&&format!("{:?}",s.dict)==format!("{:?}",t.dict),
+            _=>false
+        });
+        if let Some(&other)=same{aliases.insert(id,other);}else{candidates.push(id);}
+    }
+    for obj in doc.objects.values_mut(){rewrite(obj,&aliases);}
+    for id in aliases.keys(){doc.objects.remove(id);}
+    aliases.len()
+}
 // Graft each generated one-page document's entire Pages tree beneath a new
 // root, preserving inherited attributes and all page resources. No rasterization.
 fn merge(paths:&[std::path::PathBuf],output:&Path)->Result<(),String>{
@@ -44,12 +86,21 @@ fn merge(paths:&[std::path::PathBuf],output:&Path)->Result<(),String>{
     let catalog=out.add_object(dictionary!{"Type"=>"Catalog","Pages"=>root});
     out.trailer.set("Root",catalog);
     out.prune_objects();
+    deduplicate_resources(&mut out);
     out.compress();
-    let mut bytes=Vec::new();out.save_to(&mut bytes).map_err(err)?;
-    if bytes.len() as u64>LIMIT{return Err("Output too large".into());}
-    atomic_write(output,&bytes)
+    // Stream the final PDF to disk instead of allocating a second full PDF buffer.
+    let mut temp_name=output.as_os_str().to_os_string();temp_name.push(".tmp");let temp=std::path::PathBuf::from(temp_name);
+    let mut file=fs::File::create(&temp).map_err(err)?;
+    let result=(||{out.save_to(&mut file).map_err(err)?;file.sync_all().map_err(err)?;
+        if file.metadata().map_err(err)?.len()>LIMIT{return Err("Output too large".into());}Ok(())})();
+    drop(file);
+    if result.is_err(){let _=fs::remove_file(&temp);return result;}
+    fs::rename(&temp,output).map_err(err)
 }
-pub fn convert_checkpointed(input:&Path,output:&Path,selection:&str,dir:&Path,mut progress:impl FnMut(usize,usize)->bool)->Result<usize,String>{
+pub fn convert_checkpointed(input:&Path,output:&Path,selection:&str,dir:&Path,progress:impl FnMut(usize,usize)->bool)->Result<usize,String>{
+    convert_checkpointed_workers(input,output,selection,dir,1,progress)
+}
+pub fn convert_checkpointed_workers(input:&Path,output:&Path,selection:&str,dir:&Path,workers:usize,mut progress:impl FnMut(usize,usize)->bool)->Result<usize,String>{
     let len=fs::metadata(input).map_err(err)?.len();
     if len==0||len>256*1024*1024{return Err("Invalid input size".into());}
     let parsed=sdocx::parse_detailed(input).map_err(err)?;
@@ -65,19 +116,59 @@ pub fn convert_checkpointed(input:&Path,output:&Path,selection:&str,dir:&Path,mu
     }
     let fonts=sdocx::fonts::FontBook::default();let options=sdocx::PdfOptions::from_font_book(&fonts);
     let mut cache=sdocx::DocumentTextCache::default();
-    let mut paths=Vec::new();let mut size=0u64;let total=indices.len();
-    for (i,&index) in indices.iter().enumerate(){
-        if !progress(i,total){return Err("Paused".into());}
-        let path=dir.join(format!("page-{i:05}.pdf"));
-        if !valid_page(&path){
-            let rendered=sdocx::render_layout_pages_pdf_detailed_with_cache(&doc,&layout,&[index],&sdocx::RenderOptions::default(),&options,&fonts,&mut cache).map_err(err)?;
-            if rendered.bytes.len() as u64>LIMIT-size{return Err("Checkpoint size limit".into());}
-            atomic_write(&path,&rendered.bytes)?;
-        }
-        size=size.checked_add(fs::metadata(&path).map_err(err)?.len()).ok_or("Size overflow")?;
-        if size>LIMIT{return Err("Checkpoint size limit".into());}
-        paths.push(path);
-    }
+    let total=indices.len();
+    let paths:Vec<_>=(0..total).map(|i|dir.join(format!("page-{i:05}.pdf"))).collect();
+    let mut size=0u64;
+    let parallel=workers>=2&&total>=4&&len<=8*1024*1024;
+    // Keep JNI callbacks on the caller thread. The optional helper owns its
+    // own document/font/cache; it never shares mutable renderer state.
+    std::thread::scope(|scope|->Result<(),String>{
+        type Job=(usize,std::path::PathBuf);
+        let (tx,rx)=std::sync::mpsc::channel::<Job>();
+        let (answers,results)=std::sync::mpsc::channel::<Result<(),String>>();
+        let helper=if parallel{Some(scope.spawn(move||{
+            let init=(||->Result<_,String>{
+                let doc=sdocx::parse_detailed(input).map_err(err)?.document;
+                let layout=sdocx::layout_document(&doc);
+                Ok((doc,layout))
+            })();
+            let fonts=sdocx::fonts::FontBook::default();let options=sdocx::PdfOptions::from_font_book(&fonts);
+            let mut cache=sdocx::DocumentTextCache::default();
+            for (index,path) in rx{
+                let result=match &init{
+                    Ok((doc,layout))=>sdocx::render_layout_pages_pdf_detailed_with_cache(doc,layout,&[index],&sdocx::RenderOptions::default(),&options,&fonts,&mut cache)
+                        .map_err(err).and_then(|r|if r.bytes.len() as u64<=LIMIT{atomic_write(&path,&r.bytes)}else{Err("Page too large".into())}),
+                    Err(e)=>Err(e.clone())
+                };
+                if answers.send(result).is_err(){break;}
+            }
+        }))}else{drop(rx);drop(answers);None};
+        let work=(||->Result<(),String>{
+            let mut i=0;
+            while i<total{
+                if !progress(i,total){return Err("Paused".into());}
+                let pair=parallel&&i+1<total;
+                let second=pair&&!valid_page(&paths[i+1]);
+                if second{tx.send((indices[i+1],paths[i+1].clone())).map_err(err)?;}
+                if !valid_page(&paths[i]){
+                    let rendered=sdocx::render_layout_pages_pdf_detailed_with_cache(&doc,&layout,&[indices[i]],&sdocx::RenderOptions::default(),&options,&fonts,&mut cache).map_err(err)?;
+                    if rendered.bytes.len() as u64>LIMIT-size{return Err("Checkpoint size limit".into());}
+                    atomic_write(&paths[i],&rendered.bytes)?;
+                }
+                if second{results.recv().map_err(err)??;}
+                let end=if pair{i+2}else{i+1};
+                for path in &paths[i..end]{
+                    size=size.checked_add(fs::metadata(path).map_err(err)?.len()).ok_or("Size overflow")?;
+                    if size>LIMIT{return Err("Checkpoint size limit".into());}
+                }
+                i=end;
+            }
+            Ok(())
+        })();
+        drop(tx);
+        if let Some(h)=helper{h.join().map_err(|_|"Parallel renderer panicked".to_string())?;}
+        work
+    })?;
     if !progress(total,total){return Err("Paused".into());}
     if paths.len()==1{atomic_write(output,&fs::read(&paths[0]).map_err(err)?)?;}else{merge(&paths,output)?;}
     Ok(total)
@@ -85,6 +176,18 @@ pub fn convert_checkpointed(input:&Path,output:&Path,selection:&str,dir:&Path,mu
 #[cfg(test)]
 mod tests{
     use super::*;
+    #[test]fn exact_leaf_stream_deduplication_preserves_references(){
+        use lopdf::Stream;
+        let mut d=Document::with_version("1.7");
+        let a=d.add_object(Stream::new(dictionary!{"Subtype"=>"Image","Width"=>1,"Height"=>1},vec![1,2,3]));
+        let b=d.add_object(Stream::new(dictionary!{"Subtype"=>"Image","Width"=>1,"Height"=>1},vec![1,2,3]));
+        let c=d.add_object(Stream::new(dictionary!{"Subtype"=>"Image","Width"=>2,"Height"=>1},vec![1,2,3]));
+        let arr=d.add_object(Object::Array(vec![a.into(),b.into(),c.into()]));
+        assert_eq!(deduplicate_resources(&mut d),1);
+        assert!(d.objects.contains_key(&c));
+        let v=d.get_object(arr).unwrap().as_array().unwrap();
+        assert_eq!(v[0],v[1]);assert_ne!(v[0],v[2]);
+    }
     #[test]fn checkpoint_survives_pause_and_reuses_page(){
         let input=Path::new(env!("CARGO_MANIFEST_DIR")).join("../sdocx/tests/fixtures/native_body_table.sdocx");
         let dir=std::env::temp_dir().join(format!("checkpoint-test-{}",std::process::id()));

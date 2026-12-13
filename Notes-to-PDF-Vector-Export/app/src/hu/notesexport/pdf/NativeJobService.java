@@ -47,7 +47,7 @@ public final class NativeJobService extends Service {
                 if(cancelRequested)throw new IOException("Cancelled");
                 NativeJob.partial(this).delete();
                 NativeJob.set(this,NativeJob.RUNNING);publish("Native Rust rendering");
-                int pages=NativeRenderer.checkpoint(NativeJob.input(this),NativeJob.partial(this),NativeJob.selection(this),NativeJob.checkpoints(this),(done,total)->{
+                int pages=NativeRenderer.checkpoint(NativeJob.input(this),NativeJob.partial(this),NativeJob.selection(this),NativeJob.checkpoints(this),workerCount(),(done,total)->{
                     publish("Native pages "+done+" / "+total,done,total);
                     return !cancelRequested&&!Thread.currentThread().isInterrupted();
                 });
@@ -62,6 +62,12 @@ public final class NativeJobService extends Service {
             }
         });
         return START_NOT_STICKY;
+    }
+    private int workerCount(){
+        ActivityManager manager=getSystemService(ActivityManager.class);
+        if(manager==null||manager.isLowRamDevice()||Runtime.getRuntime().availableProcessors()<4)return 1;
+        ActivityManager.MemoryInfo info=new ActivityManager.MemoryInfo();manager.getMemoryInfo(info);
+        return !info.lowMemory&&info.availMem>=1536L*1024*1024?2:1;
     }
     private void publish(String message){
         try{getSystemService(NotificationManager.class).notify(ID,notification(message));}catch(RuntimeException ignored){}
