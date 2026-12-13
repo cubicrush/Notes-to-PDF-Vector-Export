@@ -176,7 +176,7 @@ jobs:
         run: |
           set -o pipefail
           for attempt in 1 2 3; do
-            if bash gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug 2>&1 | tee /tmp/notes-gradle.log; then
+            if bash gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest 2>&1 | tee /tmp/notes-gradle.log; then
               exit 0
             fi
             if [[ "$attempt" == 3 ]] || ! grep -Eq 'Received status code (429|500|502|503|504)|Read timed out|Connection reset' /tmp/notes-gradle.log; then
@@ -199,10 +199,61 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - uses: actions/upload-artifact@v4
+        with:
+          name: notes-android-device-tests
+          path: Notes-to-PDF-Vector-Export/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: android-test-results
           path: Notes-to-PDF-Vector-Export/app/build/test-results/testDebugUnitTest/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  device-smoke:
+    name: Optional Android emulator APKG smoke test
+    if: github.event_name == 'workflow_dispatch'
+    needs: [android]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: notes-to-pdf-debug-apk
+          path: apks
+      - uses: actions/download-artifact@v4
+        with:
+          name: notes-android-device-tests
+          path: apks
+      - name: Start Android emulator and verify exported package
+        run: |
+          set -euo pipefail
+          test -e /dev/kvm
+          sudo chmod 666 /dev/kvm
+          SDK="$ANDROID_HOME/cmdline-tools/latest/bin"
+          "$SDK/sdkmanager" "emulator" "platform-tools" "system-images;android-35;google_apis;x86_64"
+          echo no | "$SDK/avdmanager" create avd --force -n notes-ci -k "system-images;android-35;google_apis;x86_64"
+          "$ANDROID_HOME/emulator/emulator" -avd notes-ci -no-window -no-audio -no-snapshot -gpu swiftshader_indirect -no-boot-anim > /tmp/notes-emulator.log 2>&1 &
+          trap 'adb emu kill || true' EXIT
+          timeout 300 adb wait-for-device
+          for i in $(seq 1 90); do
+            if [[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" == "1" ]]; then break; fi
+            sleep 3
+          done
+          test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = "1"
+          adb install -t apks/app-debug.apk
+          adb install -t apks/app-debug-androidTest.apk
+          adb shell am instrument -w hu.notesexport.pdf.fixed.debug.test/hu.notesexport.pdf.PackageSmokeRunner | tee /tmp/device-smoke.log
+          grep -Fx APKG_DEVICE_SMOKE=PASS /tmp/device-smoke.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-emulator-smoke-log
+          path: |
+            /tmp/device-smoke.log
+            /tmp/notes-emulator.log
           if-no-files-found: ignore
           retention-days: 14
 
