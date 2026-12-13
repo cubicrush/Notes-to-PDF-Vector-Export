@@ -5,6 +5,27 @@ const symbols={
  'α':'\\alpha ','β':'\\beta ','γ':'\\gamma ','δ':'\\delta ','ε':'\\epsilon ','θ':'\\theta ','λ':'\\lambda ','μ':'\\mu ','ν':'\\nu ','π':'\\pi ','ρ':'\\rho ','σ':'\\sigma ','τ':'\\tau ','φ':'\\phi ','ω':'\\omega ','Δ':'\\Delta ','Σ':'\\Sigma ','Ω':'\\Omega ',
  '²':'^{2}','³':'^{3}','⁰':'^{0}','¹':'^{1}','₀':'_{0}','₁':'_{1}','₂':'_{2}','₃':'_{3}'
 };
+// Conservative single-stroke radical: downstroke, tall rising stem, long roof.
+// Check the actual polyline, not just its bounding box.
+function radicalGeometry(s){
+ if(s.pts.length<4||s.w<12||s.h<6)return null;
+ const p=s.pts,tol=Math.max(1,s.h*.12);
+ if(p[0].x>s.l+s.w*.3||p.at(-1).x<s.r-s.w*.12)return null;
+ let trough=0;
+ for(let i=1;i<p.length;i++)if(p[i].y>p[trough].y)trough=i;
+ if(trough===0||trough>=p.length-2||p[trough].x>s.l+s.w*.4||
+    p[trough].y-p[0].y<s.h*.2)return null;
+ let roof=-1;
+ for(let i=trough+1;i<p.length-1;i++){
+  if(p[i].y<=s.t+tol&&p[i].x>p[trough].x&&p[i].x<=s.l+s.w*.55){roof=i;break;}
+ }
+ if(roof<0)return null;
+ if(p[trough].y-p[roof].y<s.h*.72||s.r-p[roof].x<s.w*.4)return null;
+ for(let i=roof+1;i<p.length;i++){
+  if(Math.abs(p[i].y-p[roof].y)>tol||p[i].x<p[i-1].x-tol)return null;
+ }
+ return {left:p[roof].x,top:p[roof].y,right:s.r,bottom:s.b};
+}
 export function linearLatex(value){
  if(typeof value!=='string'||value.trim().length===0||value.length>500)throw Error('No reliable math text.');
  let out='';
@@ -50,6 +71,27 @@ export async function recognizeMath(replay,bounds,recognize){
  async function parse(ss,depth=0){
   if(!ss.length||depth>5)throw Error('Ambiguous or deeply nested formula.');
   const q=union(ss),w=q.r-q.l,h=q.b-q.t,tol=Math.max(.5,Math.min(w,h)*.025);
+  // Radical detection precedes fraction detection, so a fraction inside a
+  // radical is recursively parsed. Never treat a lone tick as a root.
+  for(const sign of ss){
+   const g=radicalGeometry(sign);if(!g)continue;
+   const body=[],left=[],right=[];let ambiguous=false;
+   for(const s of ss){
+    if(s===sign)continue;
+    if(s.r<sign.l-tol){left.push(s);continue;}
+    if(s.l>sign.r+tol){right.push(s);continue;}
+    if(s.l>=g.left-tol&&s.r<=g.right+tol&&s.t>=g.top-tol&&s.b<=g.bottom+sign.h*.35){
+     body.push(s);continue;
+    }
+    ambiguous=true;break;
+   }
+   if(ambiguous||!body.length)continue;
+   structures++;
+   const prefix=left.length?await parse(left,depth+1):'';
+   const radicand=await parse(body,depth+1);
+   const suffix=right.length?await parse(right,depth+1):'';
+   return prefix+'\\sqrt{'+radicand+'}'+suffix;
+  }
   // Long horizontal fraction bar, with both a complete numerator and denominator.
   const bars=ss.filter(s=>s.w>=Math.max(6,w*.2)&&s.h<=Math.max(tol,s.w*.045)).sort((a,b)=>b.w-a.w);
   for(const bar of bars){
@@ -93,5 +135,5 @@ export async function recognizeMath(replay,bounds,recognize){
   return read(ss);
  }
  const content=await parse(strokes);
- return {content:content+'\n',summary:'Experimental handwritten math candidate; '+structures+' spatial fraction/script group(s). Text recognition may confuse symbols; verify and edit before use. General matrices, radicals and complex layouts are not reliably supported.'};
+ return {content:content+'\n',summary:'Experimental handwritten math candidate; '+structures+' spatial fraction/script/root group(s). Text recognition may confuse symbols; verify and edit before use. General matrices and complex layouts are not reliably supported.'};
 }

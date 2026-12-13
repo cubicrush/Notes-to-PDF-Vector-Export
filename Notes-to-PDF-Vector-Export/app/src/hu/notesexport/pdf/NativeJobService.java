@@ -54,8 +54,7 @@ public final class NativeJobService extends Service {
                 try{NativeJob.set(this,cancelRequested?NativeJob.CANCELLED:NativeJob.FAILED);}catch(IOException ignored){}
             }finally{
                 if(cancelRequested){NativeJob.input(this).delete();}
-                running=false;
-                new Handler(Looper.getMainLooper()).post(()->{stopForeground(STOP_FOREGROUND_REMOVE);stopSelf(startId);});
+                new Handler(Looper.getMainLooper()).post(()->{running=false;stopForeground(STOP_FOREGROUND_REMOVE);stopSelf();});
             }
         });
         return START_NOT_STICKY;

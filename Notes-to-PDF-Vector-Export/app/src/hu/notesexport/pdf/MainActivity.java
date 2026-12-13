@@ -526,13 +526,16 @@ public final class MainActivity extends Activity {
         engine.evaluateJavascript("globalThis.exportNote(" + org.json.JSONObject.quote(vector ? handwritingLanguage : "") + "," + org.json.JSONObject.quote(pageSpec) + "," + (vector && bookmarks) + "," + org.json.JSONObject.quote(chapterSpec) + ")", null);
     }
     private void startNativeConversion(Uri source,String selection,int job){
+        boolean created=false;
         try{
-            NativeJob.begin(this,pdfName,selection);
+            NativeJob.begin(this,pdfName,selection);created=true;
             nativeAttached=true;NativeJobService.cancelRequested=false;
             NativeJobService.start(this,source);
             status.setText(tr("Native background export…","Natív háttérexport…"));
         }catch(IOException|RuntimeException ex){
-            nativeAttached=false;NativeJob.clear(this);
+            nativeAttached=false;
+            if(created)NativeJob.clear(this);
+            if(!NativeJob.NONE.equals(NativeJob.state(this))){busy=false;cancellable=false;updateButtons();recoverNativeJob();return;}
             ConversionService.start(this);runExistingEngine(true);
         }
     }
@@ -552,7 +555,7 @@ public final class MainActivity extends Activity {
             status.setText(NativeJob.COPYING.equals(s)?tr("Preparing background input…","Háttérexport bemenetének előkészítése…"):tr("Native background export…","Natív háttérexport…"));
             updateButtons();return;
         }
-        if(NativeJob.DONE.equals(s)&&NativeJob.result(this).isFile()){
+        if(NativeJob.DONE.equals(s)&&NativeJob.result(this).isFile()&&(nativeAttached||!busy&&!destinationOpen&&!adShowing)){
             // Move the finished artifact to the existing save/preview pipeline.
             try{
                 File out=File.createTempFile("note-",".pdf",getCacheDir());
@@ -564,6 +567,7 @@ public final class MainActivity extends Activity {
             }catch(IOException ex){status.setText(tr("Could not retrieve native result.","A natív eredmény nem vehető át."));}
         }
         if(nativeAttached){nativeAttached=false;busy=false;cancellable=false;cancelled=false;updateButtons();}
+        if(busy||destinationOpen||adShowing)return;
         recoverNativeButton.setVisibility(View.VISIBLE);
         recoverNativeButton.setText(NativeJob.canRestart(this)?tr("Recover interrupted native export","Megszakadt natív export folytatása"):tr("Discard incomplete native job","Hiányos natív export elvetése"));
     }
