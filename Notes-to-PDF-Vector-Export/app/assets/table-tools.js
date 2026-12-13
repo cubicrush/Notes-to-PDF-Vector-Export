@@ -91,7 +91,7 @@ export function detectRuledGrid(replay,bounds,ink=collect(replay)){
 // supplied expected row/column count. Reject overlapping or ambiguous layouts.
 export function detectBorderlessGrid(replay,config,ink=collect(replay)){
  const [l,t,r,b]=boundsFor(replay,config.bounds),{rows,cols}=config;
- if(!Number.isInteger(rows)||!Number.isInteger(cols)||rows<1||cols<1||rows*cols>100)throw Error('Use 1–100 cells.');
+ if(!Number.isInteger(rows)||!Number.isInteger(cols)||rows<0||cols<0||rows*cols>100||rows>100||cols>100)throw Error('Use 0 for automatic dimension detection, or 1–100 cells.');
  const inside=ink.filter(s=>s.x1>=l&&s.x0<=r&&s.y1>=t&&s.y0<=b);
  if(!inside.length||inside.some(s=>s.x0<l||s.x1>r||s.y0<t||s.y1>b))throw Error('Select a complete borderless table region.');
  function edges(lo,hi,count,axis){
@@ -106,6 +106,17 @@ export function detectBorderlessGrid(replay,config,ink=collect(replay)){
   const candidates=[];
   for(let i=1;i<merged.length;i++){const gap=merged[i][0]-merged[i-1][1];if(gap>=Math.max(3,(hi-lo)*.012))candidates.push({gap,at:(merged[i][0]+merged[i-1][1])/2});}
   candidates.sort((a,b)=>b.gap-a.gap);
+  if(count===0){
+   // Find a conspicuous separation between inter-cell and intra-word gaps.
+   // If all gaps look alike, refuse to guess the number of columns/rows.
+   let split=0,best=2.2;
+   for(let i=0;i<candidates.length-1;i++){
+    const ratio=candidates[i].gap/candidates[i+1].gap;
+    if(ratio>best){best=ratio;split=i+1;}
+   }
+   if(!split)throw Error('Cannot infer dimensions reliably; enter expected row and column counts.');
+   count=split+1;
+  }
   if(candidates.length<count-1)throw Error('Not enough clear empty gutters. Enter manual boundaries.');
   if(candidates.length>=count&&candidates[count-2].gap<1.4*candidates[count-1].gap)throw Error('Ambiguous empty gutters. Enter manual boundaries.');
   return [lo,...candidates.slice(0,count-1).map(s=>s.at).sort((a,b)=>a-b),hi];

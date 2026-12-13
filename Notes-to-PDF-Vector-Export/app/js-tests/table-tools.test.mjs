@@ -57,3 +57,13 @@ test('borderless table rejects ambiguous equally sized gaps',()=>{
  const replay={width:100,height:100,strokes:[line(10,10,20,20),line(40,10,50,20),line(70,10,80,20)]};
  assert.throws(()=>gridStrokes(replay,{bounds:[0,0,100,100],rows:1,cols:2,borderless:true}),/Ambiguous/);
 });
+
+test('borderless inference estimates dimensions from clear separation of gap sizes',()=>{
+ const r={width:200,height:200,strokes:[line(8,10,14,20),line(18,10,24,20),line(90,10,96,20),line(100,10,106,20),line(8,65,14,70),line(18,65,24,70),line(90,65,96,70),line(100,65,106,70),line(8,75,14,80),line(18,75,24,80),line(90,75,96,80),line(100,75,106,80)]};
+ const out=gridStrokes(r,{bounds:[0,0,100,100],rows:0,cols:0,borderless:true});
+ assert.equal(out.rows,2);assert.equal(out.cols,2);
+});
+test('automatic count refuses an equally spaced ambiguous projection',()=>{
+ const replay={width:100,height:100,strokes:[line(10,10,20,20),line(40,10,50,20),line(70,10,80,20)]};
+ assert.throws(()=>gridStrokes(replay,{bounds:[0,0,100,100],rows:1,cols:0,borderless:true}),/Cannot infer/);
+});

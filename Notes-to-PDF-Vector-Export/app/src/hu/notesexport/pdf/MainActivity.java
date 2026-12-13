@@ -557,7 +557,9 @@ public final class MainActivity extends Activity {
         if(NativeJobService.running||nativeAttached&&NativeJob.active(s)&&android.os.SystemClock.elapsedRealtime()<nativeStartDeadline){
             nativeAttached=true;busy=true;cancellable=true;converted=false;vectorMode=true;
             recoverNativeButton.setVisibility(View.GONE);
-            status.setText(NativeJob.COPYING.equals(s)?tr("Preparing background input…","Háttérexport bemenetének előkészítése…"):tr("Native background export…","Natív háttérexport…"));
+            int total=NativeJobService.totalPages,done=NativeJobService.completedPages;
+            progress.setIndeterminate(total<=0);if(total>0){progress.setMax(total);progress.setProgress(Math.min(done,total));}
+            status.setText(NativeJob.COPYING.equals(s)?tr("Preparing background input…","Háttérexport bemenetének előkészítése…"):total>0?tr("Native pages: ","Natív oldalak: ")+done+" / "+total:tr("Native background export…","Natív háttérexport…"));
             updateButtons();return;
         }
         if(NativeJobPolicy.canCollect(s,NativeJob.result(this).isFile(),nativeAttached,!busy&&!destinationOpen&&!adShowing)){
@@ -678,7 +680,7 @@ public final class MainActivity extends Activity {
         android.widget.CheckBox autoGrid=new android.widget.CheckBox(this),borderless=new android.widget.CheckBox(this);autoGrid.setText(tr("Automatically detect ruled cells","Vonalazott cellák automatikus felismerése"));borderless.setText(tr("Borderless table: detect clear gutters","Vonalazás nélküli táblázat: üres sávok felismerése"));
         grid.setSingleLine(true);grid.setText("3,4");bounds.setSingleLine(true);bounds.setText("10,10,90,90");
         if(kind.equals("xlsx")){
-            add(form,text(tr("Rows, columns (max 100 cells)","Sorok, oszlopok (maximum 100 cella)"),14,INK,false),4);add(form,grid,0);
+            add(form,text(tr("Rows, columns (max 100 cells; borderless: 0 = infer)","Sorok, oszlopok (maximum 100 cella; vonalazás nélkül: 0 = becslés)"),14,INK,false),4);add(form,grid,0);
             add(form,text(tr("Table bounds in page percentages: left, top, right, bottom","Táblázat határai az oldal %-ában: bal, felső, jobb, alsó"),14,INK,false),4);add(form,bounds,0);
             add(form,autoGrid,4);add(form,borderless,4);xEdges.setHint("0,25,70,100");yEdges.setHint("0,15,50,100");xEdges.setSingleLine(true);yEdges.setSingleLine(true);
             add(form,text(tr("Optional unequal column and row edges (% within table, 0 to 100). Leave both blank for equal cells.","Opcionális eltérő oszlop- és sorhatárok (táblázaton belüli %, 0–100). Mindkettő üres: egyenletes cellák."),13,MUTED,false),4);add(form,xEdges,0);add(form,yEdges,0);
@@ -722,7 +724,7 @@ public final class MainActivity extends Activity {
                     String[] rc=grid.getText().toString().split(","),bb=bounds.getText().toString().split(",");
                     if(rc.length!=2||bb.length!=4)throw new IllegalArgumentException();
                     int rows=Integer.parseInt(rc[0].trim()),cols=Integer.parseInt(rc[1].trim());
-                    if(rows<1||cols<1||(long)rows*cols>100)throw new IllegalArgumentException();
+                    if(rows<(borderless.isChecked()?0:1)||cols<(borderless.isChecked()?0:1)||rows>100||cols>100||(long)rows*cols>100)throw new IllegalArgumentException();
                     org.json.JSONArray border=new org.json.JSONArray();for(String s:bb){double n=Double.parseDouble(s.trim());if(!Double.isFinite(n)||n<0||n>100)throw new IllegalArgumentException();border.put(n);}
                     cal.put("rows",rows);cal.put("cols",cols);cal.put("bounds",border);cal.put("language",handwritingLanguage);cal.put("auto",autoGrid.isChecked());cal.put("borderless",borderless.isChecked());if(autoGrid.isChecked()&&borderless.isChecked())throw new IllegalArgumentException();
                     if(!autoGrid.isChecked()&&!borderless.isChecked()&&(!xEdges.getText().toString().trim().isEmpty()||!yEdges.getText().toString().trim().isEmpty())){
@@ -1425,7 +1427,7 @@ public final class MainActivity extends Activity {
     private void showDataSummary() {
         new AlertDialog.Builder(this).setTitle("Privacy summary")
                 .setMessage("Publisher: Balog Gergely Sándor. Privacy contact: " + SUPPORT_EMAIL + ". " + SUPPORT_RETENTION
-                        + "\n\nNotes are processed on your device. The app reads the files you select or share and writes PDFs to the location you choose. Temporary PDFs are stored in the app cache. You can clear that cache in Android settings. Saved PDFs remain at the location you chose. If you explicitly add recognized text to the local search index, it stays on your device until you clear that index or app data. You can clear it from the search dialog."
+                        + "\n\nNotes are processed on your device. The app reads the files you select or share and writes PDFs to the location you choose. Temporary PDFs are stored in the app cache. You can clear that cache in Android settings. Saved PDFs remain at the location you chose. If you explicitly add recognized text to the local search index, it stays on your device until you clear that index or app data. You can clear it from the search dialog. Native recovery retains selected input and page checkpoints in private app storage until completion or discard. Study cards and optional PDF page images are stored locally until you delete the cards or deck. Clear app data to remove all private copies."
                         + "\n\nGoogle AdMob is the only integrated advertising service. It may process device and ad interaction data. The app is intended for high-school and university students. Your age group is stored locally. Under-18 users receive restricted advertising; under-13 users and users who skip the age choice receive no rewarded ads. Change your selection in Age group & ad settings. Use Ad privacy choices when available to change your preferences. Free image export works offline."
                         + "\n\nThis is an independent app and is not affiliated with Samsung.")
                 .setPositiveButton("OK", null).show();

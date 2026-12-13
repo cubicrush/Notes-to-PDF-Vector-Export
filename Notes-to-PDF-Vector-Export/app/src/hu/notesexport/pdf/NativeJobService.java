@@ -14,6 +14,7 @@ public final class NativeJobService extends Service {
     private static final String CHANNEL="native_conversion", CANCEL="native.cancel", START="native.start";
     private static final int ID=9802;
     static volatile boolean running,cancelRequested;
+    static volatile int completedPages,totalPages;
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     static void start(Context c,Uri uri){
         Intent i=new Intent(c,NativeJobService.class).setAction(START);
@@ -34,7 +35,7 @@ public final class NativeJobService extends Service {
         if(running)return START_NOT_STICKY;
         Notification n=notification("Preparing native PDF");
         if(Build.VERSION.SDK_INT>=29)startForeground(ID,n,ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);else startForeground(ID,n);
-        running=true; // start() caller resets cancellation before enqueueing.
+        completedPages=0;totalPages=0;running=true; // start() caller resets cancellation before enqueueing.
         final Uri source=intent==null?null:intent.getData();
         worker.execute(()->{
             try{
@@ -48,7 +49,7 @@ public final class NativeJobService extends Service {
                 NativeJob.partial(this).delete();
                 NativeJob.set(this,NativeJob.RUNNING);publish("Native Rust rendering");
                 int pages=NativeRenderer.checkpoint(NativeJob.input(this),NativeJob.partial(this),NativeJob.selection(this),NativeJob.checkpoints(this),workerCount(),(done,total)->{
-                    publish("Native pages "+done+" / "+total,done,total);
+                    completedPages=done;totalPages=total;publish("Native pages "+done+" / "+total,done,total);
                     return !cancelRequested&&!Thread.currentThread().isInterrupted();
                 });
                 if(cancelRequested)throw new IOException("Cancelled");
