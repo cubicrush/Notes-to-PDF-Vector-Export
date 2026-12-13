@@ -46,7 +46,7 @@ public final class MainActivity extends Activity {
             "Support emails and their attachments are deleted one month after the support case is closed.";
     private static final int PICK_NOTE = 100;
     private static final int SAVE_PDF = 101;
-    private static final int PICK_PDFS = 102, SAVE_TEXT = 103, SAVE_ANALYSIS = 105, PICK_EDIT_PDF = 106;
+    private static final int PICK_PDFS = 102, SAVE_TEXT = 103, SAVE_ANALYSIS = 105, PICK_EDIT_PDF = 106, SAVE_PNG = 107;
     private static final String HOST = "notes-export.invalid";
     private static final String ORIGIN = "https://" + HOST;
     private static final int GREEN = Color.rgb(23, 77, 68);
@@ -60,7 +60,8 @@ public final class MainActivity extends Activity {
     private volatile java.util.List<Uri> mergeInputs = Collections.emptyList();
     private String pageSpec = "", textFormat = "txt";
     private String analysisContent = "", analysisFormat = "csv";
-    private Button analysisButton, editPdfButton, studyButton;
+    private Button analysisButton, editPdfButton, studyButton, pngButton;
+    private int pngPage=1;
     private volatile String recognizedText = "[]";
     private boolean bookmarks;
     private String chapterSpec = "";
@@ -204,6 +205,8 @@ public final class MainActivity extends Activity {
         add(card, save, 10);
         previewButton = button(tr("Preview PDF", "PDF előnézete"), false);
         previewButton.setOnClickListener(v -> previewPdf()); add(card, previewButton, 8);
+        pngButton=button(tr("Export PDF page as PNG","PDF-oldal exportálása PNG-ként"),false);
+        pngButton.setOnClickListener(v->choosePng());add(card,pngButton,8);
         textButton = button(tr("Export recognized text", "Felismert szöveg exportja"), false);
         textButton.setOnClickListener(v -> chooseTextFormat()); add(card, textButton, 8);
         indexButton = button(tr("Add recognized text to local search", "Felismert szöveg hozzáadása a helyi keresőhöz"), false);
@@ -293,6 +296,7 @@ public final class MainActivity extends Activity {
                         case "/Roboto-Regular.ttf": return asset("Roboto-Regular.ttf", "font/ttf", null);
                         case "/fflate.js": return asset("fflate.js", "text/javascript", "utf-8");
                         case "/engine.js": return asset("engine.js", "text/javascript", "utf-8");
+                        case "/source-exports.js": return asset("source-exports.js", "text/javascript", "utf-8");
                         case "/science-tools.js": return asset("science-tools.js", "text/javascript", "utf-8");
                         case "/ink-analysis.js": return asset("ink-analysis.js", "text/javascript", "utf-8");
                         case "/pdf-tools.js": return asset("pdf-tools.js", "text/javascript", "utf-8");
@@ -362,6 +366,7 @@ public final class MainActivity extends Activity {
         editPdfButton.setEnabled(idle);studyButton.setEnabled(idle && converted && !recognizedText.equals("[]"));
         analysisButton.setEnabled(idle && note != null && vectorUnlocked);
         previewButton.setEnabled(converted && idle);
+        pngButton.setEnabled(converted && idle);
         textButton.setEnabled(converted && idle && !recognizedText.equals("[]"));
         indexButton.setEnabled(textButton.isEnabled());
         cancelButton.setVisibility(cancellable && busy ? View.VISIBLE : View.GONE);
@@ -396,13 +401,14 @@ public final class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
-        if (request == SAVE_PDF || request == SAVE_TEXT || request == PICK_PDFS || request == SAVE_ANALYSIS || request == PICK_EDIT_PDF) { destinationOpen = false; updateButtons(); }
+        if (request == SAVE_PDF || request == SAVE_TEXT || request == PICK_PDFS || request == SAVE_ANALYSIS || request == PICK_EDIT_PDF || request == SAVE_PNG) { destinationOpen = false; updateButtons(); }
         if (result != RESULT_OK || data == null) return;
         if (request == PICK_PDFS) { startMerge(data); return; }
         if (data.getData() == null) return;
         if (request == SAVE_TEXT) { writeText(data.getData()); return; }
         if (request == SAVE_ANALYSIS) { writeAnalysis(data.getData()); return; }
         if (request == PICK_EDIT_PDF) { editExistingPdf(data.getData()); return; }
+        if (request == SAVE_PNG) { writePng(data.getData()); return; }
         if (request == PICK_NOTE) {
             if (ready) openNote(data.getData());
             else pendingNote = data.getData();
@@ -549,7 +555,7 @@ public final class MainActivity extends Activity {
     private void chooseAnalysis(){
         if(!ready||busy||note==null||!vectorUnlocked)return;
         new AlertDialog.Builder(this).setTitle(tr("Experimental drawing tools","Kísérleti rajzfeldolgozás"))
-            .setItems(new String[]{tr("Calibrated chart → CSV","Kalibrált diagram → CSV"),tr("Unlabeled carbon skeleton → MOL","Jelöletlen szénváz → MOL")},(d,w)->analysisParameters(w==0?"csv":"mol")).show();
+            .setItems(new String[]{tr("Calibrated chart → CSV","Kalibrált diagram → CSV"),tr("Unlabeled carbon skeleton → MOL","Jelöletlen szénváz → MOL"),tr("Stored formulas → LaTeX","Tárolt képletek → LaTeX"),tr("Source page → SVG","Forrásoldal → SVG")},(d,w)->analysisParameters(new String[]{"csv","mol","tex","svg"}[w])).show();
     }
     private void analysisParameters(String kind){
         LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);form.setPadding(dp(20),dp(8),dp(20),dp(8));
@@ -570,6 +576,8 @@ public final class MainActivity extends Activity {
         if(kind.equals("mol"))add(form,multiple,4);
         String warning=kind.equals("csv")?tr("Use an isolated chart. Automatic calibration requires straight axes meeting at the lower-left. Logarithmic limits must be positive. Verify candidate curves.","Különálló diagramot használj. Automatikus kalibrációhoz egyenes, bal alul találkozó tengelyek szükségesek. Logaritmikus határok pozitívak legyenek. Ellenőrizd a jelölt görbéket."):
             tr("Use an isolated unlabeled carbon skeleton. Parallel-bond detection is optional and experimental; atom labels, charges and stereochemistry are not recognized. Verify every bond.","Különálló, jelöletlen szénvázat használj. A párhuzamos többszörös kötések felismerése opcionális és kísérleti; atomjelölés, töltés és sztereokémia nem felismerhető. Ellenőrizd minden kötést.");
+        if(kind.equals("tex"))warning=tr("Exports existing Samsung Formula LaTeX metadata, not arbitrary handwriting OCR.","A Samsung Formula objektumok meglévő LaTeX-adatait exportálja, nem általános képlet-OCR.");
+        if(kind.equals("svg"))warning=tr("Native vector page output. Some PDF-specific corrections are not applied.","Natív vektoros oldalkimenet. Bizonyos PDF-specifikus korrekciók nem érvényesülnek.");
         add(form,text(warning,13,MUTED,false),6);
         ScrollView fields=new ScrollView(this);fields.addView(form);
         AlertDialog dialog=new AlertDialog.Builder(this).setTitle(tr("Analysis parameters","Felismerési paraméterek")).setView(fields)
@@ -617,7 +625,7 @@ public final class MainActivity extends Activity {
         }
         review.setNegativeButton(android.R.string.cancel,null).setPositiveButton(tr("Export candidate","Jelölt exportálása"),(d,w)->{
                 destinationOpen=true;updateButtons();
-                startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).setType(kind.equals("csv")?"text/csv":kind.equals("mol")?"chemical/x-mdl-molfile":kind.equals("tsv")?"text/tab-separated-values":"text/markdown")
+                startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).setType(kind.equals("csv")?"text/csv":kind.equals("mol")?"chemical/x-mdl-molfile":kind.equals("tsv")?"text/tab-separated-values":kind.equals("svg")?"image/svg+xml":kind.equals("tex")?"application/x-tex":"text/markdown")
                     .addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,"drawing-candidate."+kind),SAVE_ANALYSIS);
             }).show();
     }
@@ -728,6 +736,43 @@ public final class MainActivity extends Activity {
     private void cancelFinished() {
         ConversionService.stop(this); bridge.discard(); recognizedText="[]"; merging=false; mergeInputs=Collections.emptyList(); busy=false; cancellable=false; converted=false;
         progress.setIndeterminate(true); status.setText(tr("Conversion cancelled. Original files unchanged.","Konvertálás megszakítva. Az eredeti fájlok változatlanok.")); updateButtons();
+    }
+    private void choosePng(){
+        if(!converted||stagedPdf==null||busy)return;
+        android.widget.EditText field=new android.widget.EditText(this);field.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);field.setText("1");
+        AlertDialog d=new AlertDialog.Builder(this).setTitle(tr("Export page as PNG","Oldal exportálása PNG-ként"))
+            .setMessage(tr("Enter the exported PDF page number. Up to 200 DPI, limited to 8 million pixels to protect device memory.","Add meg az exportált PDF oldalszámát. Legfeljebb 200 DPI, maximum 8 millió képpont a memória védelmében."))
+            .setView(field).setPositiveButton("OK",null).setNegativeButton(android.R.string.cancel,null).create();
+        d.setOnShowListener(v->d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(b->{
+            try{pngPage=Integer.parseInt(field.getText().toString().trim());if(pngPage<1)throw new IllegalArgumentException();}
+            catch(RuntimeException ex){field.setError(tr("Invalid page","Hibás oldalszám"));return;}
+            d.dismiss();destinationOpen=true;updateButtons();
+            startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("image/png").addCategory(Intent.CATEGORY_OPENABLE)
+                .putExtra(Intent.EXTRA_TITLE,"page-"+pngPage+".png"),SAVE_PNG);
+        }));d.show();
+    }
+    private void writePng(Uri destination){
+        File source=stagedPdf;int page=pngPage;busy=true;updateButtons();status.setText(tr("Rendering PNG…","PNG renderelése…"));
+        io.execute(()->{
+            String result;
+            android.graphics.Bitmap bitmap=null;
+            try(android.os.ParcelFileDescriptor fd=android.os.ParcelFileDescriptor.open(source,android.os.ParcelFileDescriptor.MODE_READ_ONLY);
+                android.graphics.pdf.PdfRenderer renderer=new android.graphics.pdf.PdfRenderer(fd)){
+                if(page<1||page>renderer.getPageCount())throw new IOException("Page out of range");
+                try(android.graphics.pdf.PdfRenderer.Page p=renderer.openPage(page-1)){
+                    int[] size=ExportDimensions.fit(p.getWidth(),p.getHeight(),200,8000000);
+                    bitmap=android.graphics.Bitmap.createBitmap(size[0],size[1],android.graphics.Bitmap.Config.ARGB_8888);
+                    bitmap.eraseColor(Color.WHITE);
+                    p.render(bitmap,null,null,android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
+                    try(OutputStream out=getContentResolver().openOutputStream(destination,"wt")){
+                        if(out==null||!bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG,100,out))throw new IOException("PNG write failed");
+                    }
+                    result=tr("PNG saved: ","PNG mentve: ")+size[0]+" × "+size[1];
+                }
+            }catch(IOException|RuntimeException|OutOfMemoryError ex){result=tr("PNG export failed; check the page number and destination.","PNG-export sikertelen; ellenőrizd az oldalszámot és a célhelyet.");}
+            finally{if(bitmap!=null)bitmap.recycle();}
+            final String message=result;runOnUiThread(()->{if(!isDestroyed()){busy=false;updateButtons();status.setText(message);}});
+        });
     }
     private void previewPdf() {
         File pdf=stagedPdf;if(!converted||pdf==null)return;
@@ -1032,7 +1077,7 @@ public final class MainActivity extends Activity {
         }
 
         @JavascriptInterface public void analysisResult(String kind,String content,String summary) {
-            if (!(kind.equals("csv") || kind.equals("mol") || kind.equals("md") || kind.equals("tsv")) || content.length()>2000000) { content=""; summary="Invalid analysis output."; }
+            if (!(kind.equals("csv") || kind.equals("mol") || kind.equals("md") || kind.equals("tsv") || kind.equals("tex") || kind.equals("svg")) || content.length()>2000000) { content=""; summary="Invalid analysis output."; }
             final String output=content, message=summary;
             runOnUiThread(() -> showAnalysis(kind,output,message));
         }

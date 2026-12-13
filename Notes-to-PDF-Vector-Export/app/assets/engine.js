@@ -5,6 +5,7 @@ import { recognizePage } from './handwriting.js';
 import { finishPdf, mergePdfs, editPdf } from './pdf-tools.js';
 import { digitizePlot, skeletalMol, relabelMol } from './ink-analysis.js';
 import { analyzePlotCsv, studyNotes } from './science-tools.js';
+import { extractStoredLatex, exportSourceSvg } from './source-exports.js';
 
 const diagnosticFields = [
     'text_diagnostics', 'object_diagnostics', 'geometry_diagnostics',
@@ -136,8 +137,14 @@ export async function start(bridge) {
             if(!response.ok)throw Error('Could not read note.');
             session=new DocumentSession(new Uint8Array(await response.arrayBuffer()));
             if(!Number.isInteger(page)||page<1||page>session.page_count)throw Error('Source page out of range.');
-            const replay=JSON.parse(session.debug(JSON.stringify({kind:'replay',page:page-1})));
-            const result=kind==='csv'?digitizePlot(replay,calibration):skeletalMol(replay,{multipleBonds:calibration?.multipleBonds===true});
+            const request=query=>JSON.parse(session.debug(JSON.stringify(query)));
+            let result;
+            if(kind==='tex')result=extractStoredLatex(request,page-1);
+            else if(kind==='svg')result=exportSourceSvg(request,page-1);
+            else {
+                const replay=request({kind:'replay',page:page-1});
+                result=kind==='csv'?digitizePlot(replay,calibration):skeletalMol(replay,{multipleBonds:calibration?.multipleBonds===true});
+            }
             bridge.analysisResult(kind,result.content,result.summary);
         }catch(error){bridge.analysisResult(kind,'',String(error));}
         finally{session?.free();}

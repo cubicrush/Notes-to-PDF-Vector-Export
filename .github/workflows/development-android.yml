@@ -13,6 +13,34 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  native-reference:
+    name: Native Rust reference and benchmark
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: Notes-to-PDF-Vector-Export/engine
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install native Rust toolchain
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: Compile native command-line renderer
+        run: cargo build --locked --release -p sdocx-cli
+      - name: Render repository fixture and record resource use
+        run: |
+          mkdir -p native-reference
+          /usr/bin/time -v -o native-reference/timing.txt target/release/sdocx-cli crates/sdocx/tests/fixtures/native_body_table.sdocx -o native-reference/fixture.pdf
+          test -s native-reference/fixture.pdf
+          wc -c native-reference/fixture.pdf > native-reference/size.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-reference-benchmark
+          path: Notes-to-PDF-Vector-Export/engine/native-reference/
+          if-no-files-found: error
+          retention-days: 14
+
   javascript:
     name: JavaScript regression tests
     runs-on: ubuntu-24.04
