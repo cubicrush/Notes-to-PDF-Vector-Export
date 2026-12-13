@@ -75,7 +75,7 @@ export function suggestChapterTitles(textPages){
  return entries.join('\n');
 }
 export async function finishPdf(bytes,spec,bookmarks,chapters='',textPages=[]){
- const original=await PDFDocument.load(bytes);
+ const original=await PDFDocument.load(bytes,{updateMetadata:false});
  const indexes=selectPages(spec,original.getPageCount());
  const chapterText=chapters==='@auto'?suggestChapterTitles(textPages.slice(0,original.getPageCount())):chapters;
  const titles=bookmarks?parseChapterTitles(chapterText,original.getPageCount()):new Map();
@@ -114,4 +114,34 @@ export async function mergePdfs(inputs,bookmarks=true,onProgress=()=>{},cancelle
  if(cancelled())throw Error('Export cancelled.');
  if(bookmarks)addOutline(doc,entries);
  return {bytes:await doc.save(),pages:doc.getPageCount()};
+}
+
+// Explicit order (including duplicates), ranges and per-page rotation.
+// This operation is not secure redaction and does not preserve complex forms.
+export function parseEditPlan(spec,count){
+ if(!Number.isInteger(count)||count<1)throw Error('Empty PDF.');
+ if(!spec?.trim())return Array.from({length:count},(_,index)=>({index,rotation:0}));
+ if(spec.length>5000)throw Error('Edit plan too long.');
+ const result=[];
+ for(const part of spec.split(',')){
+  const m=part.trim().match(/^(\d+)(?:\s*-\s*(\d+))?(?:\s*@\s*(0|90|180|270))?$/);
+  if(!m)throw Error('Use 3, 1-2, 5@90.');
+  const a=Number(m[1]),b=Number(m[2]??m[1]),rotation=Number(m[3]||0);
+  if(!Number.isSafeInteger(a)||!Number.isSafeInteger(b)||a<1||b<a||b>count)throw Error('Invalid page number.');
+  if(result.length+b-a+1>2000)throw Error('Too many output pages.');
+  for(let i=a;i<=b;i++)result.push({index:i-1,rotation});
+ }
+ return result;
+}
+export async function editPdf(bytes,spec,bookmarks=false){
+ const original=await PDFDocument.load(bytes,{updateMetadata:false}),plan=parseEditPlan(spec,original.getPageCount());
+ const output=await PDFDocument.create();
+ // copyPages returns separate page objects, including repeated source pages.
+ const pages=await output.copyPages(original,plan.map(p=>p.index));
+ for(const [i,page] of pages.entries()){
+  const angle=(page.getRotation().angle+plan[i].rotation)%360;
+  page.setRotation({type:'degrees',angle});output.addPage(page);
+ }
+ if(bookmarks)addBookmarks(output,plan.map(p=>'Source page '+(p.index+1)));
+ return {bytes:await output.save({useObjectStreams:true,addDefaultPage:false,updateFieldAppearances:false}),pages:plan.length};
 }

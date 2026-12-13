@@ -2,8 +2,9 @@ import init, { DocumentSession } from './sdocx.js';
 import { compose, composeNative, decodeCard } from './compose.js';
 import { unzipSync } from './fflate.js';
 import { recognizePage } from './handwriting.js';
-import { finishPdf, mergePdfs } from './pdf-tools.js';
+import { finishPdf, mergePdfs, editPdf } from './pdf-tools.js';
 import { digitizePlot, skeletalMol, relabelMol } from './ink-analysis.js';
+import { analyzePlotCsv, studyNotes } from './science-tools.js';
 
 const diagnosticFields = [
     'text_diagnostics', 'object_diagnostics', 'geometry_diagnostics',
@@ -111,6 +112,22 @@ export async function start(bridge) {
             write(r.bytes);
             bridge.finish(r.pages,'',false,'');
         }catch(error){bridge.error('Could not merge PDFs.',String(error));}
+    };
+    globalThis.editSelectedPdf=async (spec,bookmarks)=>{
+        try{
+            const response=await fetch('/merge/0',{cache:'no-store'});
+            if(!response.ok)throw Error('Could not read PDF.');
+            const r=await editPdf(await response.arrayBuffer(),spec,bookmarks);
+            write(r.bytes);bridge.finish(r.pages,'',false,'');
+        }catch(error){bridge.error('Could not edit PDF.',String(error));}
+    };
+    globalThis.analyzePlotData=(csv)=>{
+        try{const r=analyzePlotCsv(csv);bridge.analysisResult('md',r.content,r.summary);}
+        catch(error){bridge.analysisResult('md','',String(error));}
+    };
+    globalThis.studyText=(json,kind)=>{
+        try{const r=studyNotes(json,kind);bridge.analysisResult(kind,r.content,r.summary);}
+        catch(error){bridge.analysisResult(kind,'',String(error));}
     };
     globalThis.analyzeInk=async (kind,page,calibration)=>{
         let session;

@@ -46,7 +46,7 @@ public final class MainActivity extends Activity {
             "Support emails and their attachments are deleted one month after the support case is closed.";
     private static final int PICK_NOTE = 100;
     private static final int SAVE_PDF = 101;
-    private static final int PICK_PDFS = 102, SAVE_TEXT = 103, SAVE_ANALYSIS = 105;
+    private static final int PICK_PDFS = 102, SAVE_TEXT = 103, SAVE_ANALYSIS = 105, PICK_EDIT_PDF = 106;
     private static final String HOST = "notes-export.invalid";
     private static final String ORIGIN = "https://" + HOST;
     private static final int GREEN = Color.rgb(23, 77, 68);
@@ -60,7 +60,7 @@ public final class MainActivity extends Activity {
     private volatile java.util.List<Uri> mergeInputs = Collections.emptyList();
     private String pageSpec = "", textFormat = "txt";
     private String analysisContent = "", analysisFormat = "csv";
-    private Button analysisButton;
+    private Button analysisButton, editPdfButton, studyButton;
     private volatile String recognizedText = "[]";
     private boolean bookmarks;
     private String chapterSpec = "";
@@ -224,6 +224,13 @@ public final class MainActivity extends Activity {
         searchButton.setOnClickListener(v -> searchIndex()); add(column, searchButton, 8);
         analysisButton = button(tr("Experimental chart / carbon skeleton tools", "Kísérleti diagram- és szénvázfelismerés"), false);
         analysisButton.setOnClickListener(v -> chooseAnalysis()); add(column, analysisButton, 8);
+        editPdfButton=button(tr("Edit PDF pages","PDF-oldalak szerkesztése"),false);
+        editPdfButton.setOnClickListener(v->{
+            destinationOpen=true;updateButtons();
+            startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("application/pdf").addCategory(Intent.CATEGORY_OPENABLE),PICK_EDIT_PDF);
+        });add(column,editPdfButton,8);
+        studyButton=button(tr("Study tools from recognized text","Tanulási segédletek a felismert szövegből"),false);
+        studyButton.setOnClickListener(v->chooseStudy());add(column,studyButton,8);
         if (Build.VERSION.SDK_INT >= 33) {
             Button notifications = button(tr("Enable background progress notifications", "Háttérfolyamat-értesítések engedélyezése"), false);
             notifications.setOnClickListener(v -> requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 104)); add(column, notifications, 8);
@@ -286,6 +293,7 @@ public final class MainActivity extends Activity {
                         case "/Roboto-Regular.ttf": return asset("Roboto-Regular.ttf", "font/ttf", null);
                         case "/fflate.js": return asset("fflate.js", "text/javascript", "utf-8");
                         case "/engine.js": return asset("engine.js", "text/javascript", "utf-8");
+                        case "/science-tools.js": return asset("science-tools.js", "text/javascript", "utf-8");
                         case "/ink-analysis.js": return asset("ink-analysis.js", "text/javascript", "utf-8");
                         case "/pdf-tools.js": return asset("pdf-tools.js", "text/javascript", "utf-8");
                         case "/handwriting.js": return asset("handwriting.js", "text/javascript", "utf-8");
@@ -351,6 +359,7 @@ public final class MainActivity extends Activity {
         bookmarkButton.setEnabled(idle);
         mergeButton.setEnabled(idle);
         searchButton.setEnabled(idle);
+        editPdfButton.setEnabled(idle);studyButton.setEnabled(idle && converted && !recognizedText.equals("[]"));
         analysisButton.setEnabled(idle && note != null && vectorUnlocked);
         previewButton.setEnabled(converted && idle);
         textButton.setEnabled(converted && idle && !recognizedText.equals("[]"));
@@ -387,12 +396,13 @@ public final class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
-        if (request == SAVE_PDF || request == SAVE_TEXT || request == PICK_PDFS || request == SAVE_ANALYSIS) { destinationOpen = false; updateButtons(); }
+        if (request == SAVE_PDF || request == SAVE_TEXT || request == PICK_PDFS || request == SAVE_ANALYSIS || request == PICK_EDIT_PDF) { destinationOpen = false; updateButtons(); }
         if (result != RESULT_OK || data == null) return;
         if (request == PICK_PDFS) { startMerge(data); return; }
         if (data.getData() == null) return;
         if (request == SAVE_TEXT) { writeText(data.getData()); return; }
         if (request == SAVE_ANALYSIS) { writeAnalysis(data.getData()); return; }
+        if (request == PICK_EDIT_PDF) { editExistingPdf(data.getData()); return; }
         if (request == PICK_NOTE) {
             if (ready) openNote(data.getData());
             else pendingNote = data.getData();
@@ -477,7 +487,7 @@ public final class MainActivity extends Activity {
 
     private void conversionFinished() {
         if (isConversionCancelled()) { cancelFinished(); return; }
-        if (vectorMode) { converted = true; busy = false; cancellable = false; ConversionService.stop(this); save.setText(merging ? tr("Save merged PDF", "Egyesített PDF mentése") : tr("Save vector PDF", "Vektoros PDF mentése")); merging = false; mergeInputs = Collections.emptyList(); updateButtons(); status.setText(renderedStatus); return; }
+        if (vectorMode) { converted = true; busy = false; cancellable = false; ConversionService.stop(this); save.setText(merging ? tr("Save processed PDF", "Feldolgozott PDF mentése") : tr("Save vector PDF", "Vektoros PDF mentése")); merging = false; mergeInputs = Collections.emptyList(); updateButtons(); status.setText(renderedStatus); return; }
         File source = stagedPdf;
         int job = generation;
         status.setText(tr("Preparing image PDF…","Képes PDF előkészítése…"));
@@ -599,10 +609,15 @@ public final class MainActivity extends Activity {
             raw.setTypeface(Typeface.MONOSPACE);add(panel,raw,4);
             ScrollView scroll=new ScrollView(this);scroll.addView(panel);review.setView(scroll);
             review.setNeutralButton(tr("Edit atoms","Atomok szerkesztése"),(d,w)->editAtomLabels(content));
-        }else review.setMessage(summary+"\n\n"+content.substring(0,Math.min(1800,content.length())));
+        }else {
+            review.setMessage(summary+"\n\n"+content.substring(0,Math.min(1800,content.length())));
+            if(kind.equals("csv"))review.setNeutralButton(tr("Analyze data","Adatok kiértékelése"),(d,w)->{
+                busy=true;updateButtons();engine.evaluateJavascript("globalThis.analyzePlotData("+org.json.JSONObject.quote(content)+")",null);
+            });
+        }
         review.setNegativeButton(android.R.string.cancel,null).setPositiveButton(tr("Export candidate","Jelölt exportálása"),(d,w)->{
                 destinationOpen=true;updateButtons();
-                startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).setType(kind.equals("csv")?"text/csv":"chemical/x-mdl-molfile")
+                startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).setType(kind.equals("csv")?"text/csv":kind.equals("mol")?"chemical/x-mdl-molfile":kind.equals("tsv")?"text/tab-separated-values":"text/markdown")
                     .addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,"drawing-candidate."+kind),SAVE_ANALYSIS);
             }).show();
     }
@@ -641,6 +656,31 @@ public final class MainActivity extends Activity {
             if(s.length()>5000 || (!s.isEmpty() && !s.matches("\\d+(\\s*-\\s*\\d+)?(\\s*,\\s*\\d+(\\s*-\\s*\\d+)?)*"))) { field.setError(tr("Invalid page range","Hibás oldaltartomány")); return; }
             pageSpec=s; pageButton.setText(pageLabel()); d.dismiss();
         })); d.show();
+    }
+    private void chooseStudy(){
+        if(!ready||busy||recognizedText.equals("[]"))return;
+        new AlertDialog.Builder(this).setTitle(tr("Local study tools","Helyi tanulási segédletek"))
+            .setItems(new String[]{tr("Extractive overview (Markdown)","Kivonatos áttekintés (Markdown)"),tr("Definition cards (Anki TSV)","Definíciós kártyák (Anki TSV)")},(d,w)->{
+                busy=true;updateButtons();
+                engine.evaluateJavascript("globalThis.studyText("+org.json.JSONObject.quote(recognizedText)+","+org.json.JSONObject.quote(w==0?"md":"tsv")+")",null);
+            }).show();
+    }
+    private void editExistingPdf(Uri source){
+        if(!ready||busy||source==null||!"content".equals(source.getScheme()))return;
+        android.widget.EditText field=new android.widget.EditText(this);field.setSingleLine(true);field.setHint("3, 1-2, 5@90");
+        AlertDialog editor=new AlertDialog.Builder(this).setTitle(tr("New page order","Új oldalsorrend"))
+            .setMessage(tr("Enter page numbers in output order. Omit pages to remove them; @90, @180, @270 rotate clockwise. Blank keeps all. Original file unchanged. Forms and existing bookmarks may not survive.",
+                "Add meg az oldalszámokat a kívánt sorrendben. A kihagyott oldalak kimaradnak; @90, @180, @270 forgatást jelöl. Üresen minden oldal megmarad. Az eredeti fájl változatlan. Az űrlapok és régi könyvjelzők elveszhetnek."))
+            .setView(field).setPositiveButton("OK",null).setNegativeButton(android.R.string.cancel,null).create();
+        editor.setOnShowListener(v->editor.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(b->{
+            String spec=field.getText().toString().trim();
+            if(spec.length()>5000||(!spec.isEmpty()&&!spec.matches("\\d+(\\s*-\\s*\\d+)?(\\s*@\\s*(0|90|180|270))?(\\s*,\\s*\\d+(\\s*-\\s*\\d+)?(\\s*@\\s*(0|90|180|270))?)*"))){field.setError(tr("Invalid page plan","Hibás oldalsorrend"));return;}
+            editor.dismiss();bridge.discard();generation++;note=null;vectorUnlocked=false;recognizedText="[]";
+            merging=true;mergeInputs=Collections.singletonList(source);vectorMode=true;cancelled=false;cancellable=true;busy=true;converted=false;
+            currentPhase="";ConversionService.start(this);progress.setIndeterminate(true);
+            pdfName="Edited.pdf";fileLabel.setText(displayName(source));status.setText(tr("Editing PDF…","PDF szerkesztése…"));updateButtons();
+            engine.evaluateJavascript("globalThis.editSelectedPdf("+org.json.JSONObject.quote(spec)+","+bookmarks+")",null);
+        }));editor.show();
     }
     private void pickPdfs() {
         destinationOpen=true; updateButtons();
@@ -992,7 +1032,7 @@ public final class MainActivity extends Activity {
         }
 
         @JavascriptInterface public void analysisResult(String kind,String content,String summary) {
-            if (!(kind.equals("csv") || kind.equals("mol")) || content.length()>2000000) { content=""; summary="Invalid analysis output."; }
+            if (!(kind.equals("csv") || kind.equals("mol") || kind.equals("md") || kind.equals("tsv")) || content.length()>2000000) { content=""; summary="Invalid analysis output."; }
             final String output=content, message=summary;
             runOnUiThread(() -> showAnalysis(kind,output,message));
         }

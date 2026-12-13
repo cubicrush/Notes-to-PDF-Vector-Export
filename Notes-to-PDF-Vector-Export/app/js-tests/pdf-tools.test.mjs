@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {PDFDocument,PDFName} from '../assets/pdf-lib.js';
-import {selectPages,finishPdf,mergePdfs} from '../assets/pdf-tools.js';
+import {selectPages,finishPdf,mergePdfs,editPdf,parseEditPlan} from '../assets/pdf-tools.js';
 test('page range parser sorts and de-duplicates and rejects invalid input',()=>{
  assert.deepEqual(selectPages('5, 1-3, 3',6),[0,1,2,4]);
  assert.deepEqual(selectPages('',2),[0,1]);
@@ -68,4 +68,16 @@ test('auto headings require an explicit numeric prefix and skip prose',async()=>
  assert.equal(first.lookup(N('Title')).decodeText(),'1. Introduction');
  assert.equal(first.lookup(N('First')).lookup(N('Title')).decodeText(),'1.1 Methods');
  assert.equal(first.lookup(N('Next')).lookup(N('Title')).decodeText(),'Page 3');
+});
+
+test('PDF edit plan preserves explicit order, repetition and rotations',()=>{
+ assert.deepEqual(parseEditPlan('3,1-2@90,3@270',3),[{index:2,rotation:0},{index:0,rotation:90},{index:1,rotation:90},{index:2,rotation:270}]);
+ for(const x of ['0','5','3-1','1@45','1,'])assert.throws(()=>parseEditPlan(x,3));
+});
+test('editing actual PDF preserves sizes, order and independent duplicate rotation',async()=>{
+ const src=await PDFDocument.create();for(const w of [100,200,300])src.addPage([w,500]);
+ const r=await editPdf(await src.save(),'3,1@90,3@180',true);
+ const doc=await PDFDocument.load(r.bytes);
+ assert.deepEqual(doc.getPages().map(p=>p.getWidth()),[300,100,300]);
+ assert.deepEqual(doc.getPages().map(p=>p.getRotation().angle),[0,90,180]);
 });
