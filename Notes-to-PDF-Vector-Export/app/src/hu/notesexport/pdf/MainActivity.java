@@ -635,15 +635,18 @@ public final class MainActivity extends Activity {
         android.widget.CheckBox multiple=new android.widget.CheckBox(this);
         multiple.setText(tr("Experimental parallel double/triple bonds","Kísérleti párhuzamos kettős/hármas kötések"));
         if(kind.equals("mol"))add(form,multiple,4);
-        android.widget.EditText grid=new android.widget.EditText(this),bounds=new android.widget.EditText(this);
+        android.widget.EditText grid=new android.widget.EditText(this),bounds=new android.widget.EditText(this),xEdges=new android.widget.EditText(this),yEdges=new android.widget.EditText(this);
+        android.widget.CheckBox autoGrid=new android.widget.CheckBox(this);autoGrid.setText(tr("Automatically detect ruled cells","Vonalazott cellák automatikus felismerése"));
         grid.setSingleLine(true);grid.setText("3,4");bounds.setSingleLine(true);bounds.setText("10,10,90,90");
         if(kind.equals("xlsx")){
             add(form,text(tr("Rows, columns (max 100 cells)","Sorok, oszlopok (maximum 100 cella)"),14,INK,false),4);add(form,grid,0);
             add(form,text(tr("Table bounds in page percentages: left, top, right, bottom","Táblázat határai az oldal %-ában: bal, felső, jobb, alsó"),14,INK,false),4);add(form,bounds,0);
+            add(form,autoGrid,4);xEdges.setHint("0,25,70,100");yEdges.setHint("0,15,50,100");xEdges.setSingleLine(true);yEdges.setSingleLine(true);
+            add(form,text(tr("Optional unequal column and row edges (% within table, 0 to 100). Leave both blank for equal cells.","Opcionális eltérő oszlop- és sorhatárok (táblázaton belüli %, 0–100). Mindkettő üres: egyenletes cellák."),13,MUTED,false),4);add(form,xEdges,0);add(form,yEdges,0);
         }
         String warning=kind.equals("csv")?tr("Use an isolated chart. Automatic calibration requires straight axes meeting at the lower-left. Logarithmic limits must be positive. Verify candidate curves.","Különálló diagramot használj. Automatikus kalibrációhoz egyenes, bal alul találkozó tengelyek szükségesek. Logaritmikus határok pozitívak legyenek. Ellenőrizd a jelölt görbéket."):
             tr("Use an isolated unlabeled carbon skeleton. Parallel-bond detection is optional and experimental; atom labels, charges and stereochemistry are not recognized. Verify every bond.","Különálló, jelöletlen szénvázat használj. A párhuzamos többszörös kötések felismerése opcionális és kísérleti; atomjelölés, töltés és sztereokémia nem felismerhető. Ellenőrizd minden kötést.");
-        if(kind.equals("xlsx"))warning=tr("Equal-sized cells only. Select the handwriting language beforehand. Grid lines and boundary-crossing strokes are skipped; review recognition results.","Csak egyforma méretű cellák. Előzetesen válaszd ki a kézírás nyelvét. A rácsvonalak és cellahatáron átnyúló vonások kimaradnak; ellenőrizd az eredményt.");
+        if(kind.equals("xlsx"))warning=tr("Equal or unequal rectangular cells. Auto detection requires a tightly selected ruled table; ambiguous broken borders are rejected. Select handwriting language first. Review results.","Egyforma vagy eltérő méretű téglalap alakú cellák. Automatikus felismeréshez szorosan körülhatárolt, vonalazott táblázat szükséges; a bizonytalan határokat elutasítja. Válaszd ki előre a kézírás nyelvét. Ellenőrizd az eredményt.");
         if(kind.equals("tex"))warning=tr("Exports existing Samsung Formula LaTeX metadata, not arbitrary handwriting OCR.","A Samsung Formula objektumok meglévő LaTeX-adatait exportálja, nem általános képlet-OCR.");
         if(kind.equals("svg"))warning=tr("Native vector page output. Some PDF-specific corrections are not applied.","Natív vektoros oldalkimenet. Bizonyos PDF-specifikus korrekciók nem érvényesülnek.");
         add(form,text(warning,13,MUTED,false),6);
@@ -673,7 +676,11 @@ public final class MainActivity extends Activity {
                     int rows=Integer.parseInt(rc[0].trim()),cols=Integer.parseInt(rc[1].trim());
                     if(rows<1||cols<1||(long)rows*cols>100)throw new IllegalArgumentException();
                     org.json.JSONArray border=new org.json.JSONArray();for(String s:bb){double n=Double.parseDouble(s.trim());if(!Double.isFinite(n)||n<0||n>100)throw new IllegalArgumentException();border.put(n);}
-                    cal.put("rows",rows);cal.put("cols",cols);cal.put("bounds",border);cal.put("language",handwritingLanguage);
+                    cal.put("rows",rows);cal.put("cols",cols);cal.put("bounds",border);cal.put("language",handwritingLanguage);cal.put("auto",autoGrid.isChecked());
+                    if(!autoGrid.isChecked()&&(!xEdges.getText().toString().trim().isEmpty()||!yEdges.getText().toString().trim().isEmpty())){
+                        String[] axes={xEdges.getText().toString(),yEdges.getText().toString()};String[] keys={"xEdges","yEdges"};
+                        for(int k=0;k<2;k++){org.json.JSONArray values=new org.json.JSONArray();for(String token:axes[k].split(",")){double n=Double.parseDouble(token.trim());if(!Double.isFinite(n)||n<0||n>100)throw new IllegalArgumentException();values.put(n);}cal.put(keys[k],values);}
+                    }
                 }
                 dialog.dismiss();busy=true;analysisContent="";status.setText(tr("Analyzing drawing…","Rajz elemzése…"));updateButtons();
                 engine.evaluateJavascript("globalThis.analyzeInk("+org.json.JSONObject.quote(kind)+","+p+","+cal+")",null);

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {gridStrokes,recognizeGrid,spreadsheetBytes} from '../assets/table-tools.js';
+import {gridStrokes,recognizeGrid,spreadsheetBytes,detectRuledGrid} from '../assets/table-tools.js';
 import {unzipSync,strFromU8} from '../assets/fflate.js';
 const replay={width:100,height:100,strokes:[
  {stroke:{points:[{x:10,y:10},{x:20,y:20}]}},
@@ -24,4 +24,25 @@ test('XLSX package contains numeric cells, safe literal formula strings and esca
  assert.match(xml,/=2\+2/);assert.doesNotMatch(xml,/<f>/);
  assert.match(xml,/árvíz &amp; &lt;/);
  assert.ok(files['xl/workbook.xml']);
+});
+
+const line=(x,y,u,v)=>({stroke:{points:[{x,y},{x:u,y:v}]}});
+test('manual uneven grid assigns correct cell widths and heights',()=>{
+ const r=gridStrokes({width:100,height:100,strokes:[line(8,10,12,20),line(55,70,60,80)]},{bounds:[0,0,100,100],xEdges:[0,20,100],yEdges:[0,40,100]});
+ assert.deepEqual(r.cells.map(a=>a.length),[1,0,0,1]);assert.deepEqual(r.dimensions[3],{width:80,height:60});
+});
+test('detects unequal ruled cells and a merged top row',()=>{
+ const replay={width:100,height:100,strokes:[
+  line(0,0,100,0),line(0,35,100,35),line(0,100,100,100),
+  line(0,0,0,100),line(100,0,100,100),line(30,35,30,100),
+  line(40,8,50,18),line(10,55,18,65),line(60,55,70,65)
+ ]};
+ const r=gridStrokes(replay,{bounds:[0,0,100,100],auto:true});
+ assert.equal(r.rows,2);assert.equal(r.cols,2);assert.deepEqual(r.merges,[{row:0,col:0,endRow:0,endCol:1}]);
+ assert.deepEqual(r.cells.map(a=>a.length),[1,0,1,1]);
+ assert.equal(r.dimensions[0].width,100);
+});
+test('XLSX preserves a rectangular merged range',()=>{
+ const xml=strFromU8(unzipSync(spreadsheetBytes([['Header',''],['A','B']],[{row:0,col:0,endRow:0,endCol:1}]))['xl/worksheets/sheet1.xml']);
+ assert.match(xml,/<mergeCell ref="A1:B1"\/>/);
 });

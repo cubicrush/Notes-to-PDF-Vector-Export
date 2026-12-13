@@ -152,10 +152,10 @@ export async function start(bridge) {
             else if(kind==='xlsx'){
                 if(!calibration.language||!bridge.prepareInk(calibration.language))throw Error('Handwriting model unavailable.');
                 const grid=await recognizeGrid(request({kind:'replay',page:page-1}),calibration,(strokes,w,h)=>bridge.recognizeInk(JSON.stringify(strokes),w,h),()=>false,(done,total)=>onProgress('Recognizing table cells',done,total));
-                const bytes=spreadsheetBytes(grid.values);let binary='';
+                const bytes=spreadsheetBytes(grid.values,grid.merges);let binary='';
                 for(let at=0;at<bytes.length;at+=16384)binary+=String.fromCharCode(...bytes.subarray(at,at+16384));
                 const preview=grid.values.slice(0,8).map(row=>row.map(s=>s.slice(0,70)).join(' | ')).join('\n');
-                result={content:btoa(binary),summary:grid.recognized+' recognized cells; '+grid.failed+' failed, '+grid.skipped+' boundary/grid strokes skipped. Review the XLSX before use.\n\n'+preview};
+                result={content:btoa(binary),summary:grid.recognized+' recognized cells; '+grid.merges.length+' merged regions; '+grid.failed+' failed, '+grid.skipped+' boundary/grid strokes skipped. Review the XLSX before use.\n\n'+preview};
             }
             else {
                 const replay=request({kind:'replay',page:page-1});
