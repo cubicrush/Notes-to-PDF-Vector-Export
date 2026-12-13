@@ -11,6 +11,7 @@
         <meta-data android:name="com.google.android.gms.ads.DELAY_APP_MEASUREMENT_INIT" android:value="true" />
         <meta-data android:name="com.google.android.gms.ads.APPLICATION_ID" android:value="${admobAppId}" />
         <service android:name="hu.notesexport.pdf.ConversionService" android:exported="false" android:foregroundServiceType="dataSync" />
+        <service android:name="hu.notesexport.pdf.NativeJobService" android:exported="false" android:foregroundServiceType="dataSync" />
         <activity android:name="hu.notesexport.pdf.MainActivity" android:exported="true"
             android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize">
             <intent-filter>

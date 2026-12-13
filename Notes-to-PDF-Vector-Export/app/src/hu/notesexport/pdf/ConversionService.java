@@ -9,14 +9,15 @@ public final class ConversionService extends Service {
     static final String CHANNEL="conversion", CANCEL="hu.notesexport.pdf.CANCEL_CONVERSION";
     static volatile boolean cancelRequested;
     private static volatile ConversionService active;
+    private static volatile boolean desired;
     private static final int ID=9801;
     private long lastUpdate;
     static void start(Context c){
-        cancelRequested=false;
+        cancelRequested=false;desired=true;
         try{c.startForegroundService(new Intent(c,ConversionService.class));}catch(RuntimeException ignored){}
     }
     static void stop(Context c){
-        try{c.stopService(new Intent(c,ConversionService.class));}catch(RuntimeException ignored){}
+        desired=false;ConversionService s=active;if(s!=null)s.stopSelf();
     }
     static void update(String label,int done,int total){
         ConversionService s=active;if(s==null)return;
@@ -39,6 +40,7 @@ public final class ConversionService extends Service {
         Notification n=notification("Converting files",0,0);
         if(Build.VERSION.SDK_INT>=29)startForeground(ID,n,ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
         else startForeground(ID,n);
+        if(!desired)stopSelf(startId);
         return START_NOT_STICKY;
     }
     private Notification notification(String label,int done,int total){

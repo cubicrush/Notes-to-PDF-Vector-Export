@@ -61,7 +61,10 @@ public final class MainActivity extends Activity {
     private String pageSpec = "", textFormat = "txt";
     private String analysisContent = "", analysisFormat = "csv";
     private Button analysisButton, editPdfButton, studyButton, pngButton, ocrButton, pptxButton, nativeButton;
-    private boolean nativeMode=false;
+    private boolean nativeMode=false,nativeAttached=false;
+    private final android.os.Handler nativeHandler=new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable nativePoll=new Runnable(){public void run(){checkNativeJob();if(!isDestroyed())nativeHandler.postDelayed(this,500);}};
+    private Button recoverNativeButton;
     private int pngPage=1;
     private volatile String recognizedText = "[]";
     private boolean bookmarks;
@@ -200,6 +203,8 @@ public final class MainActivity extends Activity {
                 }).show();
         });add(card,nativeButton,8);
         if(!NativeRenderer.available()){nativeButton.setVisibility(View.GONE);}
+        recoverNativeButton=button(tr("Recover interrupted native export","Megszakadt natív export folytatása"),false);
+        recoverNativeButton.setVisibility(View.GONE);recoverNativeButton.setOnClickListener(v->recoverNativeJob());add(card,recoverNativeButton,8);
         handwritingButton = button(tr("Handwriting search: Off","Kézíráskeresés: Ki"), false);
         handwritingButton.setOnClickListener(v -> new AlertDialog.Builder(this)
                 .setTitle(tr("Searchable handwriting (experimental)","Kereshető kézírás (kísérleti)"))
@@ -227,7 +232,7 @@ public final class MainActivity extends Activity {
         indexButton = button(tr("Add recognized text to local search", "Felismert szöveg hozzáadása a helyi keresőhöz"), false);
         indexButton.setOnClickListener(v -> indexText()); add(card, indexButton, 8);
         cancelButton = button(tr("Cancel conversion", "Konvertálás megszakítása"), false);
-        cancelButton.setOnClickListener(v -> { cancelled = true; ConversionService.cancelRequested = true; status.setText(tr("Cancelling after current step…", "Megszakítás az aktuális lépés után…")); updateButtons(); }); add(card, cancelButton, 8);
+        cancelButton.setOnClickListener(v -> { cancelled = true; if(nativeAttached)NativeJobService.cancelRequested=true;else ConversionService.cancelRequested = true; status.setText(tr("Cancelling after current step…", "Megszakítás az aktuális lépés után…")); updateButtons(); }); add(card, cancelButton, 8);
         progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         progress.setIndeterminate(true);
         progress.setIndeterminateTintList(ColorStateList.valueOf(GREEN));
@@ -351,7 +356,7 @@ public final class MainActivity extends Activity {
                 view.destroy();
                 engine = null;
                 ready = false;
-                if (!converted) {
+                if (!converted && !nativeAttached) {
                     bridge.discard();
                     generation++;
                     busy = false; cancellable = false; merging = false; mergeInputs = Collections.emptyList(); recognizedText = "[]"; ConversionService.stop(MainActivity.this);
@@ -379,6 +384,7 @@ public final class MainActivity extends Activity {
         choose.setEnabled(idle);
         handwritingButton.setEnabled(idle);
         nativeButton.setEnabled(idle && NativeRenderer.available());
+        recoverNativeButton.setEnabled(!busy && !destinationOpen && !adShowing && !ageDialogOpen);
         pageButton.setEnabled(idle && note != null);
         bookmarkButton.setEnabled(idle);
         mergeButton.setEnabled(idle);
@@ -504,53 +510,76 @@ public final class MainActivity extends Activity {
     private void startConversion(boolean vector) {
         if (!ready || busy || note == null || adShowing || destinationOpen) return;
         if (vector && !vectorUnlocked) return;
+        if(!NativeJob.NONE.equals(NativeJob.state(this))){recoverNativeJob();return;}
         bridge.discard(); generation++;
         vectorMode = vector; busy = true; converted = false;
-        cancelled = false; cancellable = true; merging = false; recognizedText = "[]"; currentPhase = ""; ConversionService.start(this);
+        cancelled = false; cancellable = true; merging = false; recognizedText = "[]"; currentPhase = "";
         progress.setIndeterminate(true);
         pdfName = displayName(note).replaceFirst("(?i)\\.sdocx$", "") + (vector ? "-vector.pdf" : "-image.pdf");
         status.setText(tr("Converting note…","Jegyzet konvertálása…")); updateButtons();
         if(vector&&nativeMode&&NativeRenderer.available()&&handwritingLanguage.isEmpty()&&!bookmarks){
             startNativeConversion(note,pageSpec,generation);return;
         }
-        runExistingEngine(vector);
+        ConversionService.start(this);runExistingEngine(vector);
     }
     private void runExistingEngine(boolean vector){
         engine.evaluateJavascript("globalThis.exportNote(" + org.json.JSONObject.quote(vector ? handwritingLanguage : "") + "," + org.json.JSONObject.quote(pageSpec) + "," + (vector && bookmarks) + "," + org.json.JSONObject.quote(chapterSpec) + ")", null);
     }
     private void startNativeConversion(Uri source,String selection,int job){
-        status.setText(tr("Native Rust rendering…","Natív Rust-renderelés…"));
-        io.execute(()->{
-            File input=null,output=null;
+        try{
+            NativeJob.begin(this,pdfName,selection);
+            nativeAttached=true;NativeJobService.cancelRequested=false;
+            NativeJobService.start(this,source);
+            status.setText(tr("Native background export…","Natív háttérexport…"));
+        }catch(IOException|RuntimeException ex){
+            nativeAttached=false;NativeJob.clear(this);
+            ConversionService.start(this);runExistingEngine(true);
+        }
+    }
+    @Override protected void onResume(){
+        super.onResume();nativeHandler.removeCallbacks(nativePoll);nativeHandler.post(nativePoll);
+    }
+    @Override protected void onPause(){
+        nativeHandler.removeCallbacks(nativePoll);super.onPause();
+    }
+    private void checkNativeJob(){
+        if(isDestroyed())return;
+        String s=NativeJob.state(this);
+        if(NativeJob.NONE.equals(s)){recoverNativeButton.setVisibility(View.GONE);return;}
+        if(NativeJobService.running||nativeAttached&&NativeJob.active(s)){
+            nativeAttached=true;busy=true;cancellable=true;converted=false;vectorMode=true;
+            recoverNativeButton.setVisibility(View.GONE);
+            status.setText(NativeJob.COPYING.equals(s)?tr("Preparing background input…","Háttérexport bemenetének előkészítése…"):tr("Native background export…","Natív háttérexport…"));
+            updateButtons();return;
+        }
+        if(NativeJob.DONE.equals(s)&&NativeJob.result(this).isFile()){
+            // Move the finished artifact to the existing save/preview pipeline.
             try{
-                input=File.createTempFile("native-",".sdocx",getCacheDir());
-                output=File.createTempFile("note-",".pdf",getCacheDir());
-                try(InputStream in=getContentResolver().openInputStream(source);OutputStream out=new FileOutputStream(input)){
-                    if(in==null)throw new IOException("Source unavailable");
-                    byte[] buffer=new byte[65536];long total=0;int n;
-                    while((n=in.read(buffer))!=-1){
-                        if(isConversionCancelled()||Thread.currentThread().isInterrupted())throw new IOException("Cancelled");
-                        total+=n;if(total>256L*1024*1024)throw new IOException("Source too large");out.write(buffer,0,n);
-                    }
-                }
-                if(isConversionCancelled())throw new IOException("Cancelled");
-                int pages=NativeRenderer.convert(input,output,selection);
-                File result=output;output=null;
-                runOnUiThread(()->{
-                    if(isDestroyed()||job!=generation){result.delete();return;}
-                    if(isConversionCancelled()){result.delete();cancelFinished();return;}
-                    stagedPdf=result;renderedStatus=pages+tr(" pages ready. Experimental native output; compare against the standard export."," oldal kész. Kísérleti natív kimenet; hasonlítsd össze a normál exporttal.");
-                    conversionFinished();
-                });
-            }catch(IOException|RuntimeException|UnsatisfiedLinkError|OutOfMemoryError ex){
-                runOnUiThread(()->{
-                    if(isDestroyed()||job!=generation)return;
-                    if(isConversionCancelled()){cancelFinished();return;}
-                    status.setText(tr("Native renderer failed; using standard engine.","A natív motor sikertelen; normál motor használata."));
-                    runExistingEngine(true);
-                });
-            }finally{if(input!=null)input.delete();if(output!=null)output.delete();}
-        });
+                File out=File.createTempFile("note-",".pdf",getCacheDir());
+                if(!NativeJob.result(this).renameTo(out)){out.delete();throw new IOException("Result move failed");}
+                bridge.discard();stagedPdf=out;pdfName=NativeJob.name(this);
+                renderedStatus=NativeJob.pages(this)+tr(" pages ready. Native background export."," oldal kész. Natív háttérexport.");
+                NativeJob.clear(this);nativeAttached=false;busy=false;cancellable=false;converted=true;vectorMode=true;cancelled=false;
+                save.setText(tr("Save vector PDF","Vektoros PDF mentése"));status.setText(renderedStatus);updateButtons();return;
+            }catch(IOException ex){status.setText(tr("Could not retrieve native result.","A natív eredmény nem vehető át."));}
+        }
+        if(nativeAttached){nativeAttached=false;busy=false;cancellable=false;cancelled=false;updateButtons();}
+        recoverNativeButton.setVisibility(View.VISIBLE);
+        recoverNativeButton.setText(NativeJob.canRestart(this)?tr("Recover interrupted native export","Megszakadt natív export folytatása"):tr("Discard incomplete native job","Hiányos natív export elvetése"));
+    }
+    private void recoverNativeJob(){
+        if(busy||NativeJobService.running)return;
+        final boolean can=NativeRenderer.available()&&NativeJob.canRestart(this);
+        new AlertDialog.Builder(this).setTitle(tr("Previous native export","Korábbi natív export"))
+            .setMessage(can?tr("The complete private input is available. Restart rendering without watching another ad. Partial PDF output is discarded.","A teljes privát bemenet elérhető. Újabb reklám nélkül újraindítható a renderelés. A részleges PDF-kimenet eldobásra kerül."):
+                tr("No complete restartable input is available. Discard the incomplete job.","Nincs teljes, újraindítható bemenet. Vesd el a hiányos feladatot."))
+            .setNegativeButton(android.R.string.cancel,null)
+            .setNeutralButton(tr("Discard","Elvetés"),(d,w)->{NativeJob.clear(this);recoverNativeButton.setVisibility(View.GONE);})
+            .setPositiveButton(can?tr("Restart","Újraindítás"):tr("Discard","Elvetés"),(d,w)->{
+                if(!can){NativeJob.clear(this);recoverNativeButton.setVisibility(View.GONE);return;}
+                try{nativeAttached=true;busy=true;cancellable=true;converted=false;cancelled=false;NativeJobService.cancelRequested=false;NativeJobService.start(this,null);updateButtons();}
+                catch(RuntimeException ex){nativeAttached=false;busy=false;cancellable=false;updateButtons();}
+            }).show();
     }
 
     private void conversionFinished() {
@@ -897,7 +926,7 @@ public final class MainActivity extends Activity {
                 engine.evaluateJavascript("globalThis.mergeSelectedPdfs("+list.size()+","+bookmarks+")",null);
             }).show();
     }
-    private boolean isConversionCancelled(){return cancelled || ConversionService.cancelRequested;}
+    private boolean isConversionCancelled(){return cancelled || (nativeAttached?NativeJobService.cancelRequested:ConversionService.cancelRequested);}
     private void showProgress(String phase,int done,int total) {
         if(isDestroyed()||!busy||isConversionCancelled())return;
         String localized=phase;
@@ -1295,6 +1324,7 @@ public final class MainActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
+        nativeHandler.removeCallbacks(nativePoll);
         generation++; cancelled = true; ConversionService.stop(this);
         if (ads != null) ads.close();
         if (engine != null) {
@@ -1329,7 +1359,7 @@ public final class MainActivity extends Activity {
                 engineStartupFailed = false;
                 ready = true;
                 updateButtons();
-                if (pendingNote != null) {
+                if (pendingNote != null && !nativeAttached && !NativeJobService.running) {
                     Uri uri = pendingNote;
                     pendingNote = null;
                     openNote(uri);
