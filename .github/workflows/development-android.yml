@@ -285,7 +285,7 @@ jobs:
 
   math-model:
     name: Optional offline model benchmark and debug APK
-    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[math-model]')
+    if: github.event_name == 'workflow_dispatch'
     needs: [android, rust, native-android]
     strategy:
       fail-fast: false

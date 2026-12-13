@@ -1,0 +1,63 @@
+name: Offline model quality validation
+
+on:
+  push:
+    branches: [dev/pdf-export-improvements]
+    paths:
+      - 'Notes-to-PDF-Vector-Export/app/assets/**'
+      - 'Notes-to-PDF-Vector-Export/app/tools/**'
+      - '.github/workflows/model-validation.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: model-validation-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quality:
+    name: Offline quality (${{ matrix.mode }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [math, assistant, semantic]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Fetch pinned optional model and generate synthetic images
+        working-directory: Notes-to-PDF-Vector-Export/app
+        run: |
+          bash tools/prepare-math-model.sh src/debug/assets/ml ${{ matrix.mode }}
+          python3 -m pip install --break-system-packages Pillow
+          python3 tools/math-synthetic-fixtures.py
+      - name: Execute actual offline CPU inference
+        working-directory: Notes-to-PDF-Vector-Export/app
+        run: |
+          mkdir -p math-report
+          status=0
+          node tools/semantic-model-benchmark.mjs src/debug/assets/ml/models math-report/semantic.json || status=1
+          cat math-report/semantic.json || true
+          if [[ "${{ matrix.mode }}" == math ]]; then
+            node tools/math-model-benchmark.mjs src/debug/assets/ml/models math-fixtures/manifest.json math-report/report.json || status=1
+            cat math-report/report.json || true
+            node -e 'const r=require("./math-report/report.json");if(r.exact!==r.total)process.exit(1)' || status=1
+          elif [[ "${{ matrix.mode }}" == assistant ]]; then
+            node tools/assistant-model-benchmark.mjs src/debug/assets/ml/models math-report/assistant.json || status=1
+            cat math-report/assistant.json || true
+          fi
+          exit "$status"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: model-benchmark-${{ matrix.mode }}
+          path: Notes-to-PDF-Vector-Export/app/math-report/
+          if-no-files-found: ignore
+          retention-days: 14
