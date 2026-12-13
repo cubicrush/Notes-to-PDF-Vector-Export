@@ -13,9 +13,32 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  javascript:
+    name: JavaScript regression tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: Notes-to-PDF-Vector-Export
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install PDF regression-test tools
+        run: |
+          if ! command -v pdftotext >/dev/null || ! command -v pdftoppm >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y poppler-utils
+          fi
+      - name: JavaScript unit tests
+        run: node --test app/js-tests/*.test.mjs
+
   android:
     name: Android debug APK and tests
-    needs: rust
+    needs: [rust, javascript]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     defaults:

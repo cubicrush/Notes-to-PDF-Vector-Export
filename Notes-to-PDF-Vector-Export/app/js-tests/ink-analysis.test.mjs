@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {digitizePlot,skeletalMol} from '../assets/ink-analysis.js';
+import {digitizePlot,skeletalMol,relabelMol} from '../assets/ink-analysis.js';
 const replay=lines=>({width:600,height:800,strokes:lines.map(points=>({geometry:{profile:'Pen'},stroke:{points:points.map(([x,y])=>({x,y}))}}))});
 test('linear graph calibration maps source coordinates into data units',()=>{
  const r=digitizePlot(replay([[[50,450],[450,450]],[[50,450],[50,50]],[[50,450],[250,250],[450,50]]]),{xmin:0,xmax:10,ymin:0,ymax:20});
@@ -37,4 +37,25 @@ test('optional parallel-bond recognition emits double and triple bond order',()=
 test('parallel heuristic refuses an invalid carbon valence',()=>{
  const r=replay([[[100,100],[200,100]],[[115,114],[185,114]],[[115,86],[185,86]],[[100,100],[70,50]],[[100,100],[60,150]]]);
  assert.throws(()=>skeletalMol(r,{multipleBonds:true}),/Invalid carbon valence/);
+});
+
+test('scatter plot exports isolated point centroids and ignores curves and boundary ticks',()=>{
+ const r=digitizePlot(replay([[[50,450],[450,450]],[[50,450],[50,50]],[[250,250]],[[348,150],[352,150]],[[50,350],[55,350]],[[100,400],[200,300],[300,200]]]),{xmin:0,xmax:10,ymin:0,ymax:20,scatter:true});
+ assert.match(r.content,/^point,x,y\n1,5,10\n2,7.5,15\n$/);
+});
+test('manual neutral heteroatom relabeling preserves bonds and MOL columns',()=>{
+ const original=skeletalMol(replay([[[100,100],[150,70],[200,100]]]));
+ const r=relabelMol(original.content,'2: O, 3: Cl');
+ const lines=r.content.split('\n'),before=original.content.split('\n');
+ assert.equal(lines[5].slice(31,34).trim(),'O');
+ assert.equal(lines[6].slice(31,34).trim(),'Cl');
+ assert.deepEqual(lines.slice(7),before.slice(7));
+ assert.throws(()=>relabelMol(original.content,'2: F'),/exceeds supported neutral valence/);
+ assert.throws(()=>relabelMol(original.content,'2: O, 2: N'),/duplicate/);
+ assert.throws(()=>relabelMol(original.content,'0: O'),/Invalid/);
+});
+test('a neutral oxygen cannot be assigned to a triple bond',()=>{
+ const original=skeletalMol(replay([[[100,100],[200,100]],[[115,114],[185,114]],[[115,86],[185,86]]]),{multipleBonds:true});
+ assert.throws(()=>relabelMol(original.content,'1: O'),/exceeds supported neutral valence/);
+ assert.match(relabelMol(original.content,'1: N').content,/ N /);
 });

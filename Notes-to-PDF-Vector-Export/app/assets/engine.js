@@ -3,7 +3,7 @@ import { compose, composeNative, decodeCard } from './compose.js';
 import { unzipSync } from './fflate.js';
 import { recognizePage } from './handwriting.js';
 import { finishPdf, mergePdfs } from './pdf-tools.js';
-import { digitizePlot, skeletalMol } from './ink-analysis.js';
+import { digitizePlot, skeletalMol, relabelMol } from './ink-analysis.js';
 
 const diagnosticFields = [
     'text_diagnostics', 'object_diagnostics', 'geometry_diagnostics',
@@ -124,6 +124,10 @@ export async function start(bridge) {
             bridge.analysisResult(kind,result.content,result.summary);
         }catch(error){bridge.analysisResult(kind,'',String(error));}
         finally{session?.free();}
+    };
+    globalThis.relabelCandidate=(content,labels)=>{
+        try{const r=relabelMol(content,labels);bridge.analysisResult('mol',r.content,r.summary);}
+        catch(error){bridge.relabelError(String(error));}
     };
     bridge.ready();
 }

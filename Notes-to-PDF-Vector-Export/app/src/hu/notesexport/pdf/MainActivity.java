@@ -546,12 +546,13 @@ public final class MainActivity extends Activity {
         android.widget.EditText page=new android.widget.EditText(this);page.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);page.setText("1");
         add(form,text(tr("Source note page number","Forrásjegyzet oldalszáma"),14,INK,false),0);add(form,page,0);
         android.widget.EditText limits=new android.widget.EditText(this);limits.setSingleLine(true);limits.setText("0,10,0,10");
-        android.widget.CheckBox xlog=new android.widget.CheckBox(this),ylog=new android.widget.CheckBox(this);
+        android.widget.CheckBox xlog=new android.widget.CheckBox(this),ylog=new android.widget.CheckBox(this),scatter=new android.widget.CheckBox(this);
+        scatter.setText(tr("Isolated data points (scatter plot)","Különálló adatpontok (szórásdiagram)"));
         xlog.setText(tr("Logarithmic X","Logaritmikus X"));ylog.setText(tr("Logarithmic Y","Logaritmikus Y"));
         android.widget.EditText manual=new android.widget.EditText(this);manual.setSingleLine(true);manual.setHint("10, 90, 90, 10");
         if(kind.equals("csv")){
             add(form,text(tr("Axis limits: xmin, xmax, ymin, ymax (decimal point)","Tengelyhatárok: xmin, xmax, ymin, ymax (tizedespont)"),14,INK,false),4);add(form,limits,0);
-            add(form,xlog,0);add(form,ylog,0);
+            add(form,xlog,0);add(form,ylog,0);add(form,scatter,0);
             add(form,text(tr("Optional manual axes (% of source page): left X, bottom Y, right X, top Y. Y starts at the top. Blank = automatic.","Opcionális kézi tengelyek (a forrásoldal %-ában): bal X, alsó Y, jobb X, felső Y. Y felülről indul. Üres = automatikus."),13,MUTED,false),4);add(form,manual,0);
         }
         android.widget.CheckBox multiple=new android.widget.CheckBox(this);
@@ -570,7 +571,7 @@ public final class MainActivity extends Activity {
                 if(kind.equals("csv")){
                     String[] a=limits.getText().toString().split(",");if(a.length!=4)throw new IllegalArgumentException();
                     String[] keys={"xmin","xmax","ymin","ymax"};for(int i=0;i<4;i++){double n=Double.parseDouble(a[i].trim());if(!Double.isFinite(n))throw new IllegalArgumentException();cal.put(keys[i],n);}
-                    cal.put("xlog",xlog.isChecked());cal.put("ylog",ylog.isChecked());
+                    cal.put("xlog",xlog.isChecked());cal.put("ylog",ylog.isChecked());cal.put("scatter",scatter.isChecked());
                     if(!manual.getText().toString().trim().isEmpty()){
                         String[] coordinates=manual.getText().toString().split(",");if(coordinates.length!=4)throw new IllegalArgumentException();
                         org.json.JSONArray array=new org.json.JSONArray();
@@ -588,12 +589,36 @@ public final class MainActivity extends Activity {
         if(isDestroyed())return;busy=false;updateButtons();
         if(content.isEmpty()){new AlertDialog.Builder(this).setTitle(tr("No reliable candidate","Nincs megbízható jelölt")).setMessage(summary).setPositiveButton("OK",null).show();return;}
         analysisFormat=kind;analysisContent=content;
-        new AlertDialog.Builder(this).setTitle(tr("Review experimental candidate","Kísérleti eredmény ellenőrzése"))
-            .setMessage(summary+"\n\n"+content.substring(0,Math.min(1800,content.length())))
-            .setNegativeButton(android.R.string.cancel,null).setPositiveButton(tr("Export candidate","Jelölt exportálása"),(d,w)->{
+        AlertDialog.Builder review=new AlertDialog.Builder(this).setTitle(tr("Review experimental candidate","Kísérleti eredmény ellenőrzése"));
+        if(kind.equals("mol")){
+            LinearLayout panel=new LinearLayout(this);panel.setOrientation(LinearLayout.VERTICAL);panel.setPadding(dp(16),dp(8),dp(16),dp(8));
+            add(panel,text(summary,14,INK,false),0);
+            try{panel.addView(new MoleculePreview(this,content),new LinearLayout.LayoutParams(-1,dp(260)));}
+            catch(RuntimeException ex){add(panel,text(tr("Preview unavailable; inspect MOL text.","Az előnézet nem érhető el; ellenőrizd a MOL szövegét."),14,MUTED,false),4);}
+            TextView raw=text(content.substring(0,Math.min(1800,content.length())),11,MUTED,false);
+            raw.setTypeface(Typeface.MONOSPACE);add(panel,raw,4);
+            ScrollView scroll=new ScrollView(this);scroll.addView(panel);review.setView(scroll);
+            review.setNeutralButton(tr("Edit atoms","Atomok szerkesztése"),(d,w)->editAtomLabels(content));
+        }else review.setMessage(summary+"\n\n"+content.substring(0,Math.min(1800,content.length())));
+        review.setNegativeButton(android.R.string.cancel,null).setPositiveButton(tr("Export candidate","Jelölt exportálása"),(d,w)->{
                 destinationOpen=true;updateButtons();
                 startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).setType(kind.equals("csv")?"text/csv":"chemical/x-mdl-molfile")
                     .addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,"drawing-candidate."+kind),SAVE_ANALYSIS);
+            }).show();
+    }
+    private void editAtomLabels(String content){
+        android.widget.EditText field=new android.widget.EditText(this);
+        field.setHint("2: O, 4: N");
+        new AlertDialog.Builder(this).setTitle(tr("Correct atom labels","Atomjelölések javítása"))
+            .setMessage(tr("Use the atom numbers in the preview: 2: O, 4: N. Supported neutral elements: C, N, O, S, P, B, F, Cl, Br, I. The original drawing and bonds are unchanged.",
+                "Az előnézet atomszámai alapján add meg: 2: O, 4: N. Támogatott semleges elemek: C, N, O, S, P, B, F, Cl, Br, I. Az eredeti rajz és a kötések változatlanok."))
+            .setView(field).setNegativeButton(android.R.string.cancel,(d,w)->showAnalysis("mol",content,tr("Original candidate","Eredeti jelölt")))
+            .setPositiveButton("OK",(d,w)->{
+                if(!ready||busy)return;
+                String labels=field.getText().toString();
+                if(labels.length()>2000){showAnalysis("mol",content,tr("Label list too long","Túl hosszú atomlista"));return;}
+                busy=true;updateButtons();
+                engine.evaluateJavascript("globalThis.relabelCandidate("+org.json.JSONObject.quote(content)+","+org.json.JSONObject.quote(labels)+")",null);
             }).show();
     }
     private void writeAnalysis(Uri dest){
@@ -970,6 +995,9 @@ public final class MainActivity extends Activity {
             if (!(kind.equals("csv") || kind.equals("mol")) || content.length()>2000000) { content=""; summary="Invalid analysis output."; }
             final String output=content, message=summary;
             runOnUiThread(() -> showAnalysis(kind,output,message));
+        }
+        @JavascriptInterface public void relabelError(String message) {
+            runOnUiThread(() -> showAnalysis("mol",analysisContent,message));
         }
         @JavascriptInterface public boolean isCancelled() { return isConversionCancelled() || isDestroyed(); }
         @JavascriptInterface public void workProgress(String phase, int done, int total) { runOnUiThread(() -> showProgress(phase,done,total)); }
