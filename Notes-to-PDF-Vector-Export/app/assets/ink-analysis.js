@@ -81,9 +81,9 @@ export function digitizePlot(replay,calibration){
  const csv=['stroke,x,y',...curves.flatMap((p,i)=>p.map(q=>[i+1,Number(q.x.toPrecision(10)),Number(q.y.toPrecision(10))].join(',')))].join('\n')+'\n';
  return {content:csv,summary:curves.length+' candidate curve stroke(s), '+curves.reduce((n,p)=>n+p.length,0)+' samples. '+(xlog||ylog?'Logarithmic':'Linear')+' axis calibration; verify against the original plot.'};
 }
-export function skeletalMol(replay){
+export function skeletalMol(replay,{multipleBonds=false}={}){
  const all=strokes(replay),unit=Math.max(1,Math.min(replay.width,replay.height)*.008);
- const nodes=[],edges=[],seen=new Set();
+ const nodes=[],edges=[],seen=new Set(),segments=[];
  const node=p=>{
   const hits=nodes.map((q,i)=>({i,d:distance(p,q)})).filter(q=>q.d<=unit*1.7);
   if(hits.length>1)throw Error('Ambiguous atom junction.');
@@ -94,13 +94,45 @@ export function skeletalMol(replay){
   const simple=simplify(p,unit*.7);
   if(simple.length<2||simple.length>24)throw Error('Drawing is not a simple skeletal line structure.');
   for(let i=1;i<simple.length;i++){
-   if(distance(simple[i-1],simple[i])<unit*2)throw Error('Short or ambiguous bond.');
-   const a=node(simple[i-1]),b=node(simple[i]);
-   if(a===b)throw Error('Collapsed bond.');
-   const key=[a,b].sort((a,b)=>a-b).join(':');
-   if(seen.has(key))throw Error('Repeated/double bond is not supported.');
-   seen.add(key);edges.push([a,b]);
+   const a=simple[i-1],b=simple[i],len=distance(a,b);
+   if(len<unit*2)throw Error('Short or ambiguous bond.');
+   segments.push({a,b,len,standalone:simple.length===2,order:1,secondary:false});
   }
+ }
+ // Optional multiple-bond heuristic: a separate straight, slightly shorter
+ // parallel line must closely overlap exactly one primary segment. Reject
+ // ambiguous assignments and connected secondary strokes.
+ if(multipleBonds){
+  const ranked=[...segments].sort((a,b)=>b.len-a.len);
+  for(const s of ranked){
+   if(s.secondary||!s.standalone)continue;
+   const matches=[];
+   for(const p of ranked){
+    if(p===s||p.secondary||p.len<s.len*1.04||s.len<p.len*.55)continue;
+    const ux=(p.b.x-p.a.x)/p.len,uy=(p.b.y-p.a.y)/p.len;
+    const project=q=>({t:(q.x-p.a.x)*ux+(q.y-p.a.y)*uy,d:-(q.x-p.a.x)*uy+(q.y-p.a.y)*ux});
+    const v=project(s.a),w=project(s.b),lo=Math.min(v.t,w.t),hi=Math.max(v.t,w.t),gap=(Math.abs(v.d)+Math.abs(w.d))/2;
+    if(v.d*w.d<=0||Math.abs(v.d-w.d)>Math.max(unit*.6,s.len*.08))continue;
+    if(gap<unit*1.8||gap>p.len*.22||lo< -p.len*.05||hi>p.len*1.05)continue;
+    if(lo>p.len*.27||hi<p.len*.73)continue;
+    // A stroke terminating at another skeletal vertex is not a bond decoration.
+    const connected=segments.some(q=>q!==s&&q!==p&&[q.a,q.b].some(t=>distance(t,s.a)<=unit*1.7||distance(t,s.b)<=unit*1.7));
+    if(!connected)matches.push(p);
+   }
+   if(matches.length>1)throw Error('Ambiguous parallel bond assignment.');
+   if(matches.length===1){
+    const p=matches[0];if(p.order>=3)throw Error('Too many parallel bond strokes.');
+    p.order++;s.secondary=true;
+   }
+  }
+ }
+ for(const s of segments){
+  if(s.secondary)continue;
+  const a=node(s.a),b=node(s.b);
+  if(a===b)throw Error('Collapsed bond.');
+  const key=[a,b].sort((a,b)=>a-b).join(':');
+  if(seen.has(key))throw Error('Repeated or ambiguous bond.');
+  seen.add(key);edges.push([a,b,s.order]);
  }
  if(nodes.length<2||nodes.length>100||edges.length>120)throw Error('Use one small skeletal molecule.');
  // Refuse crossings: they are ambiguous without atom/bond recognition.
@@ -110,16 +142,18 @@ export function skeletalMol(replay){
   if(cross(nodes[a],nodes[b],nodes[c])*cross(nodes[a],nodes[b],nodes[d])<0 &&
      cross(nodes[c],nodes[d],nodes[a])*cross(nodes[c],nodes[d],nodes[b])<0)throw Error('Crossing bonds are ambiguous.');
  }
- const adjacent=nodes.map(()=>[]);
- for(const [a,b] of edges){adjacent[a].push(b);adjacent[b].push(a);}
- if(adjacent.some(a=>a.length>4))throw Error('Invalid carbon valence.');
+ const adjacent=nodes.map(()=>[]),valence=nodes.map(()=>0);
+ for(const [a,b,order] of edges){adjacent[a].push(b);adjacent[b].push(a);valence[a]+=order;valence[b]+=order;}
+ if(valence.some(n=>n>4))throw Error('Invalid carbon valence.');
  const visited=new Set([0]),queue=[0];for(let i=0;i<queue.length;i++)for(const n of adjacent[queue[i]])if(!visited.has(n)){visited.add(n);queue.push(n);}
  if(visited.size!==nodes.length)throw Error('Disconnected drawing; labels or multiple bonds are not supported.');
  const lengths=edges.map(([a,b])=>distance(nodes[a],nodes[b])).sort((a,b)=>a-b),scale=1.5/lengths[Math.floor(lengths.length/2)];
  const fixed=n=>n.toFixed(4).padStart(10),int=n=>String(n).padStart(3);
  const lines=['Experimental skeletal candidate','Notes to PDF','',int(nodes.length)+int(edges.length)+'  0  0  0  0            999 V2000'];
  for(const p of nodes)lines.push(fixed((p.x-nodes[0].x)*scale)+fixed((nodes[0].y-p.y)*scale)+fixed(0)+' C   0  0  0  0  0  0  0  0  0  0  0  0');
- for(const [a,b] of edges)lines.push(int(a+1)+int(b+1)+'  1  0  0  0  0');
+ for(const [a,b,order] of edges)lines.push(int(a+1)+int(b+1)+int(order)+'  0  0  0  0');
  lines.push('M  END','');
- return {content:lines.join('\n'),summary:nodes.length+' candidate carbon atoms, '+edges.length+' single bonds. Assumes an unlabeled carbon skeleton; NOT chemical OCR. Check the structure before use.'};
+ const counts=[1,2,3].map(order=>edges.filter(e=>e[2]===order).length);
+ const summary=multipleBonds?counts[0]+' single, '+counts[1]+' double, '+counts[2]+' triple bonds':edges.length+' single bonds';
+ return {content:lines.join('\n'),summary:nodes.length+' candidate carbon atoms, '+summary+'. Assumes an unlabeled carbon skeleton; NOT chemical OCR. Check every bond before use.'};
 }

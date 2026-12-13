@@ -94,14 +94,14 @@ export async function start(bridge) {
                 ...(enabled?{recognizeInk:(strokes,width,height)=>bridge.recognizeInk(JSON.stringify(strokes),width,height),
                 onInkProgress:(page,total)=>onProgress('Recognizing handwriting',page,total)}:{})
             });
-            const selected=await finishPdf(result.bytes,spec,bookmarks,chapters);
+            const selected=await finishPdf(result.bytes,spec,bookmarks,chapters,result.textPages);
             const inkReport=[result.report.nativeFallback,!language?'':!enabled?'Handwriting model unavailable; normal PDF created.':'Handwriting: '+result.inkCount+' text regions in PDF, '+result.inkFailed+' skipped or failed. Recognition may contain errors.'].filter(Boolean).join('\n');
             const selectedText=selected.indexes.map(i=>({page:i+1,text:result.textPages[i]||''})).filter(p=>p.text.trim());
             const encoded=JSON.stringify(selectedText);
             if(encoded.length<=2000000)bridge.setRecognizedText(encoded);
             else onProgress('Recognized text exceeds export limit',0,0);
             write(selected.bytes);
-            const affected=selected.indexes.filter(i=>result.affected.includes(i+1)).slice(0,15).map(i=>i+1).join(', ');
+            const affected=selected.indexes.flatMap((original,output)=>result.affected.includes(original+1)?[output+1]:[]).slice(0,15).join(', ');
             bridge.finish(selected.indexes.length,affected,result.missingImages,inkReport);
         }catch(error){bridge.error('Could not convert the note.',String(error));}
     };
@@ -120,7 +120,7 @@ export async function start(bridge) {
             session=new DocumentSession(new Uint8Array(await response.arrayBuffer()));
             if(!Number.isInteger(page)||page<1||page>session.page_count)throw Error('Source page out of range.');
             const replay=JSON.parse(session.debug(JSON.stringify({kind:'replay',page:page-1})));
-            const result=kind==='csv'?digitizePlot(replay,calibration):skeletalMol(replay);
+            const result=kind==='csv'?digitizePlot(replay,calibration):skeletalMol(replay,{multipleBonds:calibration?.multipleBonds===true});
             bridge.analysisResult(kind,result.content,result.summary);
         }catch(error){bridge.analysisResult(kind,'',String(error));}
         finally{session?.free();}

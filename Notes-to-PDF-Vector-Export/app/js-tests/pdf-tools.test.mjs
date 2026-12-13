@@ -46,3 +46,26 @@ test('invalid manual chapter references fail instead of silently pointing elsewh
  await assert.rejects(finishPdf(bytes,'',true,'2: Missing'),/Invalid/);
  await assert.rejects(finishPdf(bytes,'',true,'1: A\n1: B'),/duplicate/);
 });
+
+test('hierarchical chapter outline links child destinations and parents',async()=>{
+ const src=await PDFDocument.create();for(let i=0;i<4;i++)src.addPage();
+ const r=await finishPdf(await src.save(),'1-4',true,'1: # Chapter\n2: ## Subsection\n3: ### Detail\n4: # Next chapter');
+ const doc=await PDFDocument.load(r.bytes),N=PDFName.of;
+ const outline=doc.catalog.lookup(N('Outlines'));
+ const first=outline.lookup(N('First')),child=first.lookup(N('First')),detail=child.lookup(N('First'));
+ assert.equal(outline.lookup(N('Count')).asNumber(),4);
+ assert.equal(first.lookup(N('Title')).decodeText(),'Chapter');
+ assert.equal(first.lookup(N('Count')).asNumber(),2);
+ assert.equal(child.lookup(N('Title')).decodeText(),'Subsection');
+ assert.equal(detail.lookup(N('Dest')).get(0).toString(),doc.getPage(2).ref.toString());
+ assert.equal(child.get(N('Parent')).toString(),outline.get(N('First')).toString());
+});
+test('auto headings require an explicit numeric prefix and skip prose',async()=>{
+ const src=await PDFDocument.create();for(let i=0;i<3;i++)src.addPage();
+ const r=await finishPdf(await src.save(),'',true,'@auto',['1. Introduction\nbody','1.1 Methods','ordinary prose']);
+ const doc=await PDFDocument.load(r.bytes),N=PDFName.of;
+ const first=doc.catalog.lookup(N('Outlines')).lookup(N('First'));
+ assert.equal(first.lookup(N('Title')).decodeText(),'1. Introduction');
+ assert.equal(first.lookup(N('First')).lookup(N('Title')).decodeText(),'1.1 Methods');
+ assert.equal(first.lookup(N('Next')).lookup(N('Title')).decodeText(),'Page 3');
+});

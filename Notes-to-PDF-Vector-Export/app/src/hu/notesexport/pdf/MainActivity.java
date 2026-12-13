@@ -509,16 +509,17 @@ public final class MainActivity extends Activity {
 
     private String tr(String en, String hu) { return java.util.Locale.getDefault().getLanguage().equals("hu") ? hu : en; }
     private String pageLabel() { return tr("Pages: ", "Oldalak: ") + (pageSpec.isEmpty() ? tr("All","Mind") : pageSpec); }
-    private String bookmarkLabel() { return tr("PDF bookmarks: ", "PDF-könyvjelzők: ") + (!bookmarks ? tr("Off","Ki") : chapterSpec.isEmpty() ? tr("Page numbers","Oldalszámok") : tr("Chapter titles","Fejezetcímek")); }
+    private String bookmarkLabel() { return tr("PDF bookmarks: ", "PDF-könyvjelzők: ") + (!bookmarks ? tr("Off","Ki") : chapterSpec.isEmpty() ? tr("Page numbers","Oldalszámok") : chapterSpec.equals("@auto") ? tr("Detected headings","Felismert címsorok") : tr("Chapter titles","Fejezetcímek")); }
     private void chooseBookmarks(){
         new AlertDialog.Builder(this).setTitle(tr("PDF table of contents","PDF tartalomjegyzék"))
-            .setItems(new String[]{tr("Off","Ki"),tr("Page bookmarks","Oldalkönyvjelzők"),tr("Custom chapter names","Egyéni fejezetcímek")},(d,w)->{
+            .setItems(new String[]{tr("Off","Ki"),tr("Page bookmarks","Oldalkönyvjelzők"),tr("Custom chapter names","Egyéni fejezetcímek"),tr("Experimental numbered headings from handwriting","Kísérleti számozott címsorok kézírásból")},(d,w)->{
                 if(w<2){bookmarks=w==1;chapterSpec="";bookmarkButton.setText(bookmarkLabel());return;}
+                if(w==3){if(handwritingLanguage.isEmpty()){status.setText(tr("Enable handwriting recognition first.","Először engedélyezd a kézírás-felismerést."));return;}bookmarks=true;chapterSpec="@auto";bookmarkButton.setText(bookmarkLabel());return;}
                 android.widget.EditText field=new android.widget.EditText(this);
                 field.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE);field.setMinLines(4);
-                field.setText(chapterSpec);field.setHint("1: "+tr("Introduction","Bevezetés")+"\n5: "+tr("Results","Eredmények"));
+                field.setText(chapterSpec.equals("@auto")?"":chapterSpec);field.setHint("1: # "+tr("Introduction","Bevezetés")+"\n2: ## "+tr("Methods","Módszerek")+"\n5: # "+tr("Results","Eredmények"));
                 AlertDialog editor=new AlertDialog.Builder(this).setTitle(tr("Chapter titles","Fejezetcímek"))
-                    .setMessage(tr("One line per chapter: original output page: title. Pages omitted during export are skipped. Unnamed pages retain page bookmarks. Vector export only.","Fejezetenként egy sor: eredeti kimeneti oldalszám: cím. A kihagyott oldalak kimaradnak; a többi név nélküli oldal oldalszámot kap. Csak vektoros exportnál."))
+                    .setMessage(tr("One line per chapter: original output page: title. Optional #, ## or ### before title indicates nesting. Omitted pages are skipped; unnamed pages retain page bookmarks. Vector export only.","Fejezetenként egy sor: eredeti kimeneti oldalszám: cím. A cím előtti #, ## vagy ### jelöli a hierarchiaszintet. A kihagyott oldalak kimaradnak, a név nélküli oldalak oldalszámot kapnak. Csak vektoros exportnál."))
                     .setView(field).setPositiveButton("OK",null).setNegativeButton(android.R.string.cancel,null).create();
                 editor.setOnShowListener(v->editor.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(b->{
                     String spec=field.getText().toString().trim();
@@ -538,7 +539,7 @@ public final class MainActivity extends Activity {
     private void chooseAnalysis(){
         if(!ready||busy||note==null||!vectorUnlocked)return;
         new AlertDialog.Builder(this).setTitle(tr("Experimental drawing tools","Kísérleti rajzfeldolgozás"))
-            .setItems(new String[]{tr("Calibrated chart → CSV","Kalibrált diagram → CSV"),tr("Unlabeled single-bond carbon skeleton → MOL","Jelöletlen, egyszeres kötésű szénváz → MOL")},(d,w)->analysisParameters(w==0?"csv":"mol")).show();
+            .setItems(new String[]{tr("Calibrated chart → CSV","Kalibrált diagram → CSV"),tr("Unlabeled carbon skeleton → MOL","Jelöletlen szénváz → MOL")},(d,w)->analysisParameters(w==0?"csv":"mol")).show();
     }
     private void analysisParameters(String kind){
         LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);form.setPadding(dp(20),dp(8),dp(20),dp(8));
@@ -553,8 +554,11 @@ public final class MainActivity extends Activity {
             add(form,xlog,0);add(form,ylog,0);
             add(form,text(tr("Optional manual axes (% of source page): left X, bottom Y, right X, top Y. Y starts at the top. Blank = automatic.","Opcionális kézi tengelyek (a forrásoldal %-ában): bal X, alsó Y, jobb X, felső Y. Y felülről indul. Üres = automatikus."),13,MUTED,false),4);add(form,manual,0);
         }
+        android.widget.CheckBox multiple=new android.widget.CheckBox(this);
+        multiple.setText(tr("Experimental parallel double/triple bonds","Kísérleti párhuzamos kettős/hármas kötések"));
+        if(kind.equals("mol"))add(form,multiple,4);
         String warning=kind.equals("csv")?tr("Use an isolated chart. Automatic calibration requires straight axes meeting at the lower-left. Logarithmic limits must be positive. Verify candidate curves.","Különálló diagramot használj. Automatikus kalibrációhoz egyenes, bal alul találkozó tengelyek szükségesek. Logaritmikus határok pozitívak legyenek. Ellenőrizd a jelölt görbéket."):
-            tr("Only an isolated unlabeled carbon skeleton with single bonds is supported. No atom labels, bond orders, charges or stereochemistry are recognized. You must verify the result.","Csak különálló, jelöletlen, egyszeres kötésű szénváz. Atomjelöléseket, kötésrendet, töltést és sztereokémiát nem ismer fel. Ellenőrizd az eredményt.");
+            tr("Use an isolated unlabeled carbon skeleton. Parallel-bond detection is optional and experimental; atom labels, charges and stereochemistry are not recognized. Verify every bond.","Különálló, jelöletlen szénvázat használj. A párhuzamos többszörös kötések felismerése opcionális és kísérleti; atomjelölés, töltés és sztereokémia nem felismerhető. Ellenőrizd minden kötést.");
         add(form,text(warning,13,MUTED,false),6);
         ScrollView fields=new ScrollView(this);fields.addView(form);
         AlertDialog dialog=new AlertDialog.Builder(this).setTitle(tr("Analysis parameters","Felismerési paraméterek")).setView(fields)
@@ -574,6 +578,7 @@ public final class MainActivity extends Activity {
                         cal.put("manual",array);
                     }
                 }
+                if(kind.equals("mol"))cal.put("multipleBonds",multiple.isChecked());
                 dialog.dismiss();busy=true;analysisContent="";status.setText(tr("Analyzing drawing…","Rajz elemzése…"));updateButtons();
                 engine.evaluateJavascript("globalThis.analyzeInk("+org.json.JSONObject.quote(kind)+","+p+","+cal+")",null);
             }catch(Exception e){page.setError(tr("Check page number and axis limits.","Ellenőrizd az oldalszámot és a tengelyhatárokat."));}

@@ -26,3 +26,15 @@ test('manual page-percentage calibration works without drawn axes',()=>{
  const r=digitizePlot(replay([[[60,400],[300,240],[540,80]]]),{xmin:0,xmax:10,ymin:0,ymax:20,manual:[10,50,90,10]});
  assert.match(r.content,/1,5,10/);
 });
+
+test('optional parallel-bond recognition emits double and triple bond order',()=>{
+ const double=replay([[[100,100],[200,100]],[[115,114],[185,114]]]);
+ const d=skeletalMol(double,{multipleBonds:true});assert.match(d.summary,/2 candidate carbon atoms, 0 single, 1 double, 0 triple/);assert.match(d.content,/  1  2  2  0/);
+ const triple=replay([[[100,100],[200,100]],[[115,114],[185,114]],[[115,86],[185,86]]]);
+ assert.match(skeletalMol(triple,{multipleBonds:true}).summary,/0 single, 0 double, 1 triple/);
+ assert.throws(()=>skeletalMol(double),/Disconnected/);
+});
+test('parallel heuristic refuses an invalid carbon valence',()=>{
+ const r=replay([[[100,100],[200,100]],[[115,114],[185,114]],[[115,86],[185,86]],[[100,100],[70,50]],[[100,100],[60,150]]]);
+ assert.throws(()=>skeletalMol(r,{multipleBonds:true}),/Invalid carbon valence/);
+});
