@@ -7,6 +7,32 @@ final class NoteSearch {
     private static String fold(String value){
         return Normalizer.normalize(value,Normalizer.Form.NFD).toLowerCase(Locale.ROOT).replaceAll("\\p{M}+","");
     }
+    static final class Match {
+        final double score;final String excerpt;
+        Match(double score,String excerpt){this.score=score;this.excerpt=excerpt;}
+    }
+    static Match rank(String title,String text,String query){
+        if(query==null||query.length()>300)return null;
+        String phrase=fold(query.trim());
+        java.util.LinkedHashSet<String> terms=new java.util.LinkedHashSet<>();
+        for(String t:phrase.split("[^\\p{L}\\p{N}]+"))if(!t.isEmpty())terms.add(t);
+        if(terms.isEmpty()||terms.size()>12)return null;
+        String body=fold(text),name=fold(title);
+        double score=0;String focus=null;
+        for(String term:terms){
+            int occurrences=0,at=0;
+            while(occurrences<8&&(at=body.indexOf(term,at))>=0){occurrences++;at+=term.length();}
+            boolean inTitle=name.contains(term);
+            if(occurrences==0&&!inTitle)return null;
+            score+=Math.log1p(occurrences)+(inTitle?2.5:0);
+            if(focus==null&&occurrences>0)focus=term;
+        }
+        if(body.contains(phrase)){score+=4;focus=phrase;}
+        if(name.contains(phrase))score+=5;
+        String sample=focus==null?text.substring(0,Math.min(text.length(),150)):excerpt(text,focus);
+        if(sample==null)sample=text.substring(0,Math.min(text.length(),150));
+        return new Match(score,sample);
+    }
     static String excerpt(String text,String query){
         String needle=fold(query.trim());
         if(needle.isEmpty())return null;

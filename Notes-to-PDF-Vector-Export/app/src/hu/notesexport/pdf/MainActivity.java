@@ -46,7 +46,7 @@ public final class MainActivity extends Activity {
             "Support emails and their attachments are deleted one month after the support case is closed.";
     private static final int PICK_NOTE = 100;
     private static final int SAVE_PDF = 101;
-    private static final int PICK_PDFS = 102, SAVE_TEXT = 103, SAVE_ANALYSIS = 105, PICK_EDIT_PDF = 106, SAVE_PNG = 107, PICK_OCR_IMAGE = 108;
+    private static final int PICK_PDFS = 102, SAVE_TEXT = 103, SAVE_ANALYSIS = 105, PICK_EDIT_PDF = 106, SAVE_PNG = 107, PICK_OCR_IMAGE = 108, SAVE_PPTX = 109;
     private static final String HOST = "notes-export.invalid";
     private static final String ORIGIN = "https://" + HOST;
     private static final int GREEN = Color.rgb(23, 77, 68);
@@ -60,7 +60,7 @@ public final class MainActivity extends Activity {
     private volatile java.util.List<Uri> mergeInputs = Collections.emptyList();
     private String pageSpec = "", textFormat = "txt";
     private String analysisContent = "", analysisFormat = "csv";
-    private Button analysisButton, editPdfButton, studyButton, pngButton, ocrButton;
+    private Button analysisButton, editPdfButton, studyButton, pngButton, ocrButton, pptxButton;
     private int pngPage=1;
     private volatile String recognizedText = "[]";
     private boolean bookmarks;
@@ -207,6 +207,8 @@ public final class MainActivity extends Activity {
         previewButton.setOnClickListener(v -> previewPdf()); add(card, previewButton, 8);
         pngButton=button(tr("Export PDF page as PNG","PDF-oldal exportálása PNG-ként"),false);
         pngButton.setOnClickListener(v->choosePng());add(card,pngButton,8);
+        pptxButton=button(tr("Export PDF as PowerPoint","PDF exportálása PowerPointként"),false);
+        pptxButton.setOnClickListener(v->choosePptx());add(card,pptxButton,8);
         textButton = button(tr("Export recognized text", "Felismert szöveg exportja"), false);
         textButton.setOnClickListener(v -> chooseTextFormat()); add(card, textButton, 8);
         indexButton = button(tr("Add recognized text to local search", "Felismert szöveg hozzáadása a helyi keresőhöz"), false);
@@ -369,7 +371,7 @@ public final class MainActivity extends Activity {
         editPdfButton.setEnabled(idle);studyButton.setEnabled(idle && converted && !recognizedText.equals("[]"));ocrButton.setEnabled(idle);
         analysisButton.setEnabled(idle && note != null && vectorUnlocked);
         previewButton.setEnabled(converted && idle);
-        pngButton.setEnabled(converted && idle);
+        pngButton.setEnabled(converted && idle);pptxButton.setEnabled(converted && idle);
         textButton.setEnabled(converted && idle && !recognizedText.equals("[]"));
         indexButton.setEnabled(textButton.isEnabled());
         cancelButton.setVisibility(cancellable && busy ? View.VISIBLE : View.GONE);
@@ -404,7 +406,7 @@ public final class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
-        if (request == SAVE_PDF || request == SAVE_TEXT || request == PICK_PDFS || request == SAVE_ANALYSIS || request == PICK_EDIT_PDF || request == SAVE_PNG || request == PICK_OCR_IMAGE) { destinationOpen = false; updateButtons(); }
+        if (request == SAVE_PDF || request == SAVE_TEXT || request == PICK_PDFS || request == SAVE_ANALYSIS || request == PICK_EDIT_PDF || request == SAVE_PNG || request == PICK_OCR_IMAGE || request == SAVE_PPTX) { destinationOpen = false; updateButtons(); }
         if (result != RESULT_OK || data == null) return;
         if (request == PICK_PDFS) { startMerge(data); return; }
         if (data.getData() == null) return;
@@ -413,6 +415,7 @@ public final class MainActivity extends Activity {
         if (request == PICK_EDIT_PDF) { editExistingPdf(data.getData()); return; }
         if (request == SAVE_PNG) { writePng(data.getData()); return; }
         if (request == PICK_OCR_IMAGE) { runOcr(data.getData(),0); return; }
+        if (request == SAVE_PPTX) { writePptx(data.getData()); return; }
         if (request == PICK_NOTE) {
             if (ready) openNote(data.getData());
             else pendingNote = data.getData();
@@ -790,6 +793,49 @@ public final class MainActivity extends Activity {
             }catch(Exception|OutOfMemoryError ex){
                 runOnUiThread(()->{if(!isDestroyed()){busy=false;updateButtons();status.setText(tr("Image OCR failed or no text found.","A kép OCR-feldolgozása sikertelen, vagy nincs felismerhető szöveg."));}});
             }
+        });
+    }
+    private void choosePptx(){
+        if(!converted||stagedPdf==null||busy)return;
+        new AlertDialog.Builder(this).setTitle(tr("Image-based PowerPoint export","Képalapú PowerPoint-export"))
+            .setMessage(tr("One PDF page per slide, fitted to 16:9 with white margins. Content is a PNG image, not individually editable objects. Maximum 50 pages.",
+                "PDF-oldalanként egy dia, 16:9 arányba illesztve, fehér margókkal. A tartalom PNG-kép, nem egyenként szerkeszthető objektumok. Legfeljebb 50 oldal."))
+            .setNegativeButton(android.R.string.cancel,null).setPositiveButton("OK",(d,w)->{
+                destinationOpen=true;updateButtons();
+                startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/vnd.openxmlformats-officedocument.presentationml.presentation").addCategory(Intent.CATEGORY_OPENABLE)
+                    .putExtra(Intent.EXTRA_TITLE,pdfName.replaceFirst("(?i)\\.pdf$","")+".pptx"),SAVE_PPTX);
+            }).show();
+    }
+    private void writePptx(Uri destination){
+        File source=stagedPdf;busy=true;updateButtons();status.setText(tr("Preparing PowerPoint…","PowerPoint előkészítése…"));
+        io.execute(()->{
+            File temp=null;String result;
+            try{
+                temp=File.createTempFile("slides-",".pptx",getCacheDir());
+                try(android.os.ParcelFileDescriptor fd=android.os.ParcelFileDescriptor.open(source,android.os.ParcelFileDescriptor.MODE_READ_ONLY);
+                    android.graphics.pdf.PdfRenderer renderer=new android.graphics.pdf.PdfRenderer(fd);
+                    OutputStream out=new FileOutputStream(temp)){
+                    SlideDeck.write(out,renderer.getPageCount(),i->{
+                        try(android.graphics.pdf.PdfRenderer.Page page=renderer.openPage(i)){
+                            int[] s=ExportDimensions.fit(page.getWidth(),page.getHeight(),144,3000000);
+                            android.graphics.Bitmap bitmap=android.graphics.Bitmap.createBitmap(s[0],s[1],android.graphics.Bitmap.Config.ARGB_8888);
+                            try{
+                                bitmap.eraseColor(Color.WHITE);page.render(bitmap,null,null,android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
+                                java.io.ByteArrayOutputStream data=new java.io.ByteArrayOutputStream();
+                                if(!bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG,100,data))throw new IOException("PNG compression failed");
+                                return new SlideDeck.Image(data.toByteArray(),s[0],s[1]);
+                            }finally{bitmap.recycle();}
+                        }
+                    });
+                }
+                try(InputStream in=new FileInputStream(temp);OutputStream out=getContentResolver().openOutputStream(destination,"wt")){
+                    if(out==null)throw new IOException("Destination unavailable");byte[] buffer=new byte[65536];int count;
+                    while((count=in.read(buffer))!=-1)out.write(buffer,0,count);
+                }
+                result=tr("PowerPoint saved.","PowerPoint mentve.");
+            }catch(IOException|RuntimeException|OutOfMemoryError ex){result=tr("PowerPoint export failed; maximum 50 pages.","PowerPoint-export sikertelen; legfeljebb 50 oldal.");}
+            finally{if(temp!=null)temp.delete();}
+            final String message=result;runOnUiThread(()->{if(!isDestroyed()){busy=false;updateButtons();status.setText(message);}});
         });
     }
     private void choosePng(){

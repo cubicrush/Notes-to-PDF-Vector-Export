@@ -15,22 +15,32 @@ final class NoteIndex {
         if(all.toString().length()>2000000)throw new JSONException("Index limit");
         prefs(c).edit().putString("notes",all.toString()).apply();
     }
+    private static final class Result {
+        final String label,excerpt;final double score;
+        Result(String label,NoteSearch.Match m){this.label=label;excerpt=m.excerpt;score=m.score;}
+    }
     static String search(Context c,String query)throws JSONException{
-        String needle=query.trim().toLowerCase(Locale.ROOT);
-        if(needle.isEmpty())return "";
-        JSONArray all=new JSONArray(prefs(c).getString("notes","[]"));StringBuilder out=new StringBuilder();
-        for(int i=0;i<all.length()&&out.length()<12000;i++){
-            JSONObject note=all.getJSONObject(i);String text=note.getString("text");
+        if(query==null||query.trim().isEmpty()||query.length()>300)return "";
+        JSONArray all=new JSONArray(prefs(c).getString("notes","[]"));
+        java.util.ArrayList<Result> results=new java.util.ArrayList<>();
+        for(int i=0;i<all.length();i++){
+            JSONObject note=all.getJSONObject(i);String title=note.getString("name");
             JSONArray pages=note.optJSONArray("pages");
             if(pages==null){
-                String excerpt=NoteSearch.excerpt(text,needle);
-                if(excerpt!=null)out.append(note.getString("name")).append("\n").append(excerpt).append("\n\n");
+                NoteSearch.Match match=NoteSearch.rank(title,note.getString("text"),query);
+                if(match!=null)results.add(new Result(title,match));
             }else{
-                for(int j=0;j<pages.length()&&out.length()<12000;j++){
-                    JSONObject page=pages.getJSONObject(j);String excerpt=NoteSearch.excerpt(page.getString("text"),needle);
-                    if(excerpt!=null)out.append(note.getString("name")).append(" · ").append(page.getInt("page")).append(".\n").append(excerpt).append("\n\n");
+                for(int j=0;j<pages.length();j++){
+                    JSONObject page=pages.getJSONObject(j);
+                    NoteSearch.Match match=NoteSearch.rank(title,page.getString("text"),query);
+                    if(match!=null)results.add(new Result(title+" · "+page.getInt("page")+".",match));
                 }
             }
+        }
+        results.sort((x,y)->Double.compare(y.score,x.score));
+        StringBuilder out=new StringBuilder();
+        for(int i=0;i<Math.min(50,results.size())&&out.length()<12000;i++){
+            Result r=results.get(i);out.append(r.label).append("\n").append(r.excerpt).append("\n\n");
         }
         return out.toString();
     }
