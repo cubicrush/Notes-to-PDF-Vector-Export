@@ -188,6 +188,45 @@ mod tests{
         let v=d.get_object(arr).unwrap().as_array().unwrap();
         assert_eq!(v[0],v[1]);assert_ne!(v[0],v[2]);
     }
+    #[test]fn parallel_four_page_resume_matches_serial_dimensions_and_contents(){
+        // Real parser input, synthetic non-private note. Four distinct page sizes
+        // exercise ordered output as well as the actual two-worker path.
+        use std::io::Cursor;
+        let dir=std::env::temp_dir().join(format!("checkpoint-parallel-{}",std::process::id()));
+        let _=fs::remove_dir_all(&dir);fs::create_dir_all(&dir).unwrap();
+        let mut zip=zip::ZipWriter::new(Cursor::new(Vec::new()));
+        for i in 0..4u32{
+            let mut page=vec![0;8];page.extend_from_slice(&[1,0,5]);
+            page.extend_from_slice(&0u32.to_le_bytes());page.push(0);
+            for v in [0u32,1080+i*100,1527+i*50,0,0]{page.extend_from_slice(&v.to_le_bytes());}
+            let name=format!("page{i}");page.extend_from_slice(&(name.len() as u16).to_le_bytes());
+            for c in name.encode_utf16(){page.extend_from_slice(&c.to_le_bytes());}
+            page.extend_from_slice(&0i64.to_le_bytes());page.extend_from_slice(&5500u32.to_le_bytes());page.extend_from_slice(&4000u32.to_le_bytes());
+            let offset=page.len() as u32;page[..4].copy_from_slice(&offset.to_le_bytes());page[4..8].copy_from_slice(&offset.to_le_bytes());
+            page.extend_from_slice(&1u16.to_le_bytes());page.extend_from_slice(&0u16.to_le_bytes());
+            page.extend_from_slice(&20u32.to_le_bytes());page.extend_from_slice(&0u32.to_le_bytes());page.extend_from_slice(&[2,2,0,3,0,0,0]);
+            page.extend_from_slice(&0u32.to_le_bytes());page.push(0);page.extend_from_slice(&0u32.to_le_bytes());
+            page.extend_from_slice(&[0xbb;32]);page.extend_from_slice(&[0xcc;32]);page.extend_from_slice(b"Page for SAMSUNG S-Pen SDK");
+            zip.start_file(format!("page{i}.page"),zip::write::SimpleFileOptions::default()).unwrap();zip.write_all(&page).unwrap();
+        }
+        let input=dir.join("four.sdocx");fs::write(&input,zip.finish().unwrap().into_inner()).unwrap();
+        let serial=dir.join("serial.pdf");let parallel=dir.join("parallel.pdf");let checkpoints=dir.join("parallel-pages");
+        assert_eq!(convert_checkpointed_workers(&input,&serial,"",&dir.join("serial-pages"),1,|_,_|true).unwrap(),4);
+        let mut observed=Vec::new();
+        assert!(convert_checkpointed_workers(&input,&parallel,"",&checkpoints,2,|done,total|{observed.push((done,total));done<2}).is_err());
+        assert_eq!(observed,vec![(0,4),(2,4)]);
+        assert!(valid_page(&checkpoints.join("page-00000.pdf")));assert!(valid_page(&checkpoints.join("page-00001.pdf")));assert!(!parallel.exists());
+        let before=fs::read(checkpoints.join("page-00000.pdf")).unwrap();
+        assert_eq!(convert_checkpointed_workers(&input,&parallel,"",&checkpoints,2,|_,_|true).unwrap(),4);
+        assert_eq!(fs::read(checkpoints.join("page-00000.pdf")).unwrap(),before);
+        let a=Document::load(serial).unwrap();let b=Document::load(parallel).unwrap();
+        for (i,id) in a.get_pages(){
+            let other=b.get_pages()[&i];
+            assert_eq!(a.get_dictionary(id).unwrap().get(b"MediaBox").unwrap(),b.get_dictionary(other).unwrap().get(b"MediaBox").unwrap());
+            assert_eq!(a.get_page_content(id).unwrap(),b.get_page_content(other).unwrap());
+        }
+        let _=fs::remove_dir_all(dir);
+    }
     #[test]fn checkpoint_survives_pause_and_reuses_page(){
         let input=Path::new(env!("CARGO_MANIFEST_DIR")).join("../sdocx/tests/fixtures/native_body_table.sdocx");
         let dir=std::env::temp_dir().join(format!("checkpoint-test-{}",std::process::id()));
