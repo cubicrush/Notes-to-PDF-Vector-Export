@@ -74,7 +74,9 @@ export function suggestChapterTitles(textPages){
  }
  return entries.join('\n');
 }
-export async function finishPdf(bytes,spec,bookmarks,chapters='',textPages=[]){
+export async function finishPdf(bytes,spec,bookmarks,chapters='',textPages=[],knownCount){
+ // Internal caller already validated and counted the composed PDF.
+ if(!spec?.trim()&&!bookmarks&&Number.isInteger(knownCount)&&knownCount>0)return {bytes,indexes:selectPages('',knownCount)};
  const original=await PDFDocument.load(bytes,{updateMetadata:false});
  const indexes=selectPages(spec,original.getPageCount());
  const chapterText=chapters==='@auto'?suggestChapterTitles(textPages.slice(0,original.getPageCount())):chapters;

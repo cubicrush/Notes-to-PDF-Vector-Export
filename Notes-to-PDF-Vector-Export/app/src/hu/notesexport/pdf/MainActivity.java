@@ -46,7 +46,7 @@ public final class MainActivity extends Activity {
             "Support emails and their attachments are deleted one month after the support case is closed.";
     private static final int PICK_NOTE = 100;
     private static final int SAVE_PDF = 101;
-    private static final int PICK_PDFS = 102, SAVE_TEXT = 103, SAVE_ANALYSIS = 105, PICK_EDIT_PDF = 106, SAVE_PNG = 107;
+    private static final int PICK_PDFS = 102, SAVE_TEXT = 103, SAVE_ANALYSIS = 105, PICK_EDIT_PDF = 106, SAVE_PNG = 107, PICK_OCR_IMAGE = 108;
     private static final String HOST = "notes-export.invalid";
     private static final String ORIGIN = "https://" + HOST;
     private static final int GREEN = Color.rgb(23, 77, 68);
@@ -60,7 +60,7 @@ public final class MainActivity extends Activity {
     private volatile java.util.List<Uri> mergeInputs = Collections.emptyList();
     private String pageSpec = "", textFormat = "txt";
     private String analysisContent = "", analysisFormat = "csv";
-    private Button analysisButton, editPdfButton, studyButton, pngButton;
+    private Button analysisButton, editPdfButton, studyButton, pngButton, ocrButton;
     private int pngPage=1;
     private volatile String recognizedText = "[]";
     private boolean bookmarks;
@@ -234,6 +234,8 @@ public final class MainActivity extends Activity {
         });add(column,editPdfButton,8);
         studyButton=button(tr("Study tools from recognized text","Tanulási segédletek a felismert szövegből"),false);
         studyButton.setOnClickListener(v->chooseStudy());add(column,studyButton,8);
+        ocrButton=button(tr("Image / PDF page OCR","Kép / PDF-oldal OCR"),false);
+        ocrButton.setOnClickListener(v->chooseOcr());add(column,ocrButton,8);
         if (Build.VERSION.SDK_INT >= 33) {
             Button notifications = button(tr("Enable background progress notifications", "Háttérfolyamat-értesítések engedélyezése"), false);
             notifications.setOnClickListener(v -> requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 104)); add(column, notifications, 8);
@@ -364,7 +366,7 @@ public final class MainActivity extends Activity {
         bookmarkButton.setEnabled(idle);
         mergeButton.setEnabled(idle);
         searchButton.setEnabled(idle);
-        editPdfButton.setEnabled(idle);studyButton.setEnabled(idle && converted && !recognizedText.equals("[]"));
+        editPdfButton.setEnabled(idle);studyButton.setEnabled(idle && converted && !recognizedText.equals("[]"));ocrButton.setEnabled(idle);
         analysisButton.setEnabled(idle && note != null && vectorUnlocked);
         previewButton.setEnabled(converted && idle);
         pngButton.setEnabled(converted && idle);
@@ -402,7 +404,7 @@ public final class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
-        if (request == SAVE_PDF || request == SAVE_TEXT || request == PICK_PDFS || request == SAVE_ANALYSIS || request == PICK_EDIT_PDF || request == SAVE_PNG) { destinationOpen = false; updateButtons(); }
+        if (request == SAVE_PDF || request == SAVE_TEXT || request == PICK_PDFS || request == SAVE_ANALYSIS || request == PICK_EDIT_PDF || request == SAVE_PNG || request == PICK_OCR_IMAGE) { destinationOpen = false; updateButtons(); }
         if (result != RESULT_OK || data == null) return;
         if (request == PICK_PDFS) { startMerge(data); return; }
         if (data.getData() == null) return;
@@ -410,6 +412,7 @@ public final class MainActivity extends Activity {
         if (request == SAVE_ANALYSIS) { writeAnalysis(data.getData()); return; }
         if (request == PICK_EDIT_PDF) { editExistingPdf(data.getData()); return; }
         if (request == SAVE_PNG) { writePng(data.getData()); return; }
+        if (request == PICK_OCR_IMAGE) { runOcr(data.getData(),0); return; }
         if (request == PICK_NOTE) {
             if (ready) openNote(data.getData());
             else pendingNote = data.getData();
@@ -642,7 +645,7 @@ public final class MainActivity extends Activity {
         }
         review.setNegativeButton(android.R.string.cancel,null).setPositiveButton(tr("Export candidate","Jelölt exportálása"),(d,w)->{
                 destinationOpen=true;updateButtons();
-                startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).setType(kind.equals("csv")?"text/csv":kind.equals("mol")?"chemical/x-mdl-molfile":kind.equals("tsv")?"text/tab-separated-values":kind.equals("svg")?"image/svg+xml":kind.equals("tex")?"application/x-tex":kind.equals("xlsx")?"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet":"text/markdown")
+                startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).setType(kind.equals("csv")?"text/csv":kind.equals("mol")?"chemical/x-mdl-molfile":kind.equals("tsv")?"text/tab-separated-values":kind.equals("svg")?"image/svg+xml":kind.equals("tex")?"application/x-tex":kind.equals("xlsx")?"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet":kind.equals("txt")?"text/plain":"text/markdown")
                     .addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,"drawing-candidate."+kind),SAVE_ANALYSIS);
             }).show();
     }
@@ -738,6 +741,9 @@ public final class MainActivity extends Activity {
             case "Recognizing handwriting": localized=tr(phase,"Kézírás felismerése");break;
             case "Recognizing table cells": localized=tr(phase,"Táblázatcellák felismerése");break;
             case "Rendering PDF": localized=tr(phase,"PDF renderelése");break;
+            case "Preparing render": localized=tr(phase,"Renderelés előkészítése");break;
+            case "Writing PDF": localized=tr(phase,"PDF írása");break;
+            case "Finalizing PDF": localized=tr(phase,"PDF véglegesítése");break;
             case "Composing PDF": localized=tr(phase,"PDF összeállítása");break;
             case "Merging PDFs": localized=tr(phase,"PDF-ek egyesítése");break;
             case "Preparing image PDF": localized=tr(phase,"Képes PDF előkészítése");break;
@@ -754,6 +760,37 @@ public final class MainActivity extends Activity {
     private void cancelFinished() {
         ConversionService.stop(this); bridge.discard(); recognizedText="[]"; merging=false; mergeInputs=Collections.emptyList(); busy=false; cancellable=false; converted=false;
         progress.setIndeterminate(true); status.setText(tr("Conversion cancelled. Original files unchanged.","Konvertálás megszakítva. Az eredeti fájlok változatlanok.")); updateButtons();
+    }
+    private void chooseOcr(){
+        if(busy)return;
+        String[] options=converted&&stagedPdf!=null?new String[]{tr("Choose image","Kép kiválasztása"),tr("Current PDF page","Aktuális PDF-oldal")}:new String[]{tr("Choose image","Kép kiválasztása")};
+        new AlertDialog.Builder(this).setTitle(tr("Offline Latin-script OCR","Offline latin betűs OCR"))
+            .setItems(options,(dialog,which)->{
+                if(which==0){destinationOpen=true;updateButtons();
+                    startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("image/*").addCategory(Intent.CATEGORY_OPENABLE),PICK_OCR_IMAGE);
+                }else{
+                    android.widget.EditText field=new android.widget.EditText(this);field.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);field.setText("1");
+                    AlertDialog d=new AlertDialog.Builder(this).setTitle(tr("PDF page number","PDF-oldalszám")).setView(field).setPositiveButton("OK",null).setNegativeButton(android.R.string.cancel,null).create();
+                    d.setOnShowListener(v->d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(b->{
+                        try{int page=Integer.parseInt(field.getText().toString().trim());if(page<1)throw new IllegalArgumentException();d.dismiss();runOcr(null,page);}
+                        catch(RuntimeException ex){field.setError(tr("Invalid page","Hibás oldalszám"));}
+                    }));d.show();
+                }
+            }).show();
+    }
+    private void runOcr(Uri image,int page){
+        if(busy||(image!=null&&!"content".equals(image.getScheme())))return;
+        File source=stagedPdf;busy=true;updateButtons();status.setText(tr("Recognizing image text…","Képszöveg felismerése…"));
+        io.execute(()->{
+            try{
+                String output=image!=null?ImageOcr.fromImage(this,image):ImageOcr.fromPdf(source,page);
+                if(output.trim().isEmpty())throw new IOException("No text recognized");
+                if(output.length()>500000)throw new IOException("Text too long");
+                runOnUiThread(()->showAnalysis("txt",output,tr("Recognized text from image pixels. Check errors before using; no searchable PDF layer is added.","Képpontokból felismert szöveg. Felhasználás előtt ellenőrizd a hibákat; nem hoz létre kereshető PDF-réteget.")));
+            }catch(Exception|OutOfMemoryError ex){
+                runOnUiThread(()->{if(!isDestroyed()){busy=false;updateButtons();status.setText(tr("Image OCR failed or no text found.","A kép OCR-feldolgozása sikertelen, vagy nincs felismerhető szöveg."));}});
+            }
+        });
     }
     private void choosePng(){
         if(!converted||stagedPdf==null||busy)return;
@@ -1095,7 +1132,7 @@ public final class MainActivity extends Activity {
         }
 
         @JavascriptInterface public void analysisResult(String kind,String content,String summary) {
-            if (!(kind.equals("csv") || kind.equals("mol") || kind.equals("md") || kind.equals("tsv") || kind.equals("tex") || kind.equals("svg") || kind.equals("xlsx")) || content.length()>2000000) { content=""; summary="Invalid analysis output."; }
+            if (!(kind.equals("csv") || kind.equals("mol") || kind.equals("md") || kind.equals("tsv") || kind.equals("tex") || kind.equals("svg") || kind.equals("xlsx") || kind.equals("txt")) || content.length()>2000000) { content=""; summary="Invalid analysis output."; }
             final String output=content, message=summary;
             runOnUiThread(() -> showAnalysis(kind,output,message));
         }

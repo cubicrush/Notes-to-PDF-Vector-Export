@@ -15,7 +15,7 @@ const diagnosticFields = [
 
 export async function convert(bytes, {fontBytes,onRendered,recognizeInk,onInkProgress,onProgress,cancelled=()=>false} = {}) {
     if (!fontBytes) {const r=await fetch(new URL("./Roboto-Regular.ttf",import.meta.url));if(!r.ok)throw new Error("Could not load the font.");fontBytes=new Uint8Array(await r.arrayBuffer());}
-    const session = new DocumentSession(bytes);
+    let session = new DocumentSession(bytes);
     try {
         const pages = Uint32Array.from({ length: session.page_count }, (_, index) => index);
         if (!pages.length) throw new Error('This note has no exportable pages.');
@@ -41,13 +41,20 @@ export async function convert(bytes, {fontBytes,onRendered,recognizeInk,onInkPro
         const issues=info.diagnostics.diagnostics.filter(d=>d.code==='UnsupportedObjectType'&&/Web \(type 13\)/.test(d.message));
         if(issues.length){const entries=unzipSync(bytes,{filter:f=>f.name.endsWith('.page')});
           for(const issue of issues){const i=info.metadata.page_ids.indexOf(issue.archive_entry.replace(/\.page$/,''));const m=issue.message.match(/at 0x([0-9a-f]+)/i);if(i<0||!m)throw new Error('Unknown web card.');const obj=JSON.parse(session.debug(JSON.stringify({kind:'object',page:i,offset:parseInt(m[1],16)})));(pageInfo[i].webCards ||= []).push(decodeCard(entries[issue.archive_entry],obj));}}
-        const output = session.render_pdf_pages_detailed(pages, 'auto');
+        const output = onProgress&&typeof session.render_pdf_pages_detailed_with_progress==='function'
+            ?session.render_pdf_pages_detailed_with_progress(pages,'auto',p=>{
+                const phase={preparing:'Preparing render',rendering:'Rendering PDF',writingPdf:'Writing PDF',finalizing:'Finalizing PDF'}[p.stage]||'Rendering PDF';
+                const done=Number(p.completed),total=Number(p.total);
+                onProgress(phase,Number.isSafeInteger(done)&&done>=0?Math.min(done,2147483647):0,Number.isSafeInteger(total)&&total>0?Math.min(total,2147483647):0);
+            }):session.render_pdf_pages_detailed(pages,'auto');
         if (!(output.bytes instanceof Uint8Array)) throw new Error('PDF generation failed.');
         const affected = output.pages.flatMap((page, index) =>
             diagnosticFields.some(field => page[field]?.length) ? [index + 1] : []);
         const { diagnostics } = info;
         const missingImages = diagnostics.diagnostics.some(issue => issue.code === 'UnresolvedImageMedia');
         if(onRendered)onRendered(output.bytes,info,pageInfo);
+        // serde-wasm-bindgen serialized bytes and page reports are JS-owned copies.
+        session.free();session=null;
         if(cancelled())throw Error('Export cancelled.');
         onProgress?.('Composing PDF',0,0);
         let fixed;
@@ -62,7 +69,7 @@ export async function convert(bytes, {fontBytes,onRendered,recognizeInk,onInkPro
         if(cancelled())throw Error('Export cancelled.');
         return { bytes: fixed.bytes, pages: fixed.report.pages, affected, missingImages, textPages:pageInfo.slice(0,fixed.report.pages).map(p=>(p.handwriting||[]).map(l=>l.text).join('\n')), report:fixed.report, inkCount:fixed.report.handwritingLines||0, inkFailed:inkFailed+Math.max(0,inkCount-(fixed.report.handwritingLines||0)) };
     } finally {
-        session.free();
+        session?.free();
     }
 }
 
@@ -97,7 +104,7 @@ export async function start(bridge) {
                 ...(enabled?{recognizeInk:(strokes,width,height)=>bridge.recognizeInk(JSON.stringify(strokes),width,height),
                 onInkProgress:(page,total)=>onProgress('Recognizing handwriting',page,total)}:{})
             });
-            const selected=await finishPdf(result.bytes,spec,bookmarks,chapters,result.textPages);
+            const selected=await finishPdf(result.bytes,spec,bookmarks,chapters,result.textPages,result.pages);
             const inkReport=[result.report.nativeFallback,!language?'':!enabled?'Handwriting model unavailable; normal PDF created.':'Handwriting: '+result.inkCount+' text regions in PDF, '+result.inkFailed+' skipped or failed. Recognition may contain errors.'].filter(Boolean).join('\n');
             const selectedText=selected.indexes.map(i=>({page:i+1,text:result.textPages[i]||''})).filter(p=>p.text.trim());
             const encoded=JSON.stringify(selectedText);

@@ -141,9 +141,22 @@ export async function composeNative(rendered,pages,{fontBytes,reason}={}){
  return {bytes:await doc.save(),report:{pages:doc.getPageCount(),handwritingLines:count,nativeFallback:reason||'Native rendering'}};
 }
 
+// Only inflate media actually referenced by the JS composition repairs.
+export function requiredMediaFiles(info,pages){
+ const ids=new Set();
+ for(const span of info.note?.body?.object_spans||[]){
+  const im=span.content?.Image;if(im)ids.add(im.media_id);
+ }
+ for(const p of pages){
+  for(const paper of p.background?.pdf_paper||[])ids.add(paper.media_id);
+  for(const card of p.webCards||[])if(card.thumbnail!==null&&card.thumbnail!==undefined)ids.add(card.thumbnail);
+ }
+ return new Set((info.metadata?.media_manifest?.entries||[]).filter(e=>ids.has(e.bind_id)&&typeof e.file_name==='string').map(e=>'media/'+e.file_name));
+}
 export async function compose(note,rendered,info,pages,{alreadyScaled=false,fontBytes}={}){
  if(info.metadata.page_mode!==0)return composeNative(rendered,pages,{fontBytes,reason:'Continuous or unknown page layout: native rendering used.'});
- const media=unzipSync(note,{filter:f=>f.name.startsWith('media/')&&!/\.spi$|mediaInfo\.dat$/.test(f.name)}),manifest=info.metadata.media_manifest?.entries||[];
+ const needed=requiredMediaFiles(info,pages);
+ const media=needed.size?unzipSync(note,{filter:f=>needed.has(f.name)}):{},manifest=info.metadata.media_manifest?.entries||[];
  function asset(id){const matches=manifest.filter(x=>x.bind_id===id);if(matches.length!==1||!media['media/'+matches[0].file_name])throw new Error(`Missing media: ${id}`);return media['media/'+matches[0].file_name];}
  const doc=await PDFDocument.load(rendered,{updateMetadata:false});doc.registerFontkit(fontkit);
  let cardFont,inkFont,inkChars;
@@ -160,7 +173,7 @@ export async function compose(note,rendered,info,pages,{alreadyScaled=false,font
  // Recover one isolated body URL when stale flow pagination placed it on an
  // otherwise empty physical page. Never move page-local text or handwriting.
  const movedBody=new Map(),cleared=new Set(),bodyMoves=[];
- const nativeFont=fontBytes?fontkit.create(fontBytes):null;
+ let nativeFont=null;
  for(let i=0;i<doc.getPageCount();i++){
   const texts=(pages[i].semanticObjects||[]).flatMap(o=>{const t=o.content?.Element?.TextBox;return t?[t.text.trim()]:[];});
   if(texts.length===1&&/^https?:\/\/[\x21-\x7e]+$/.test(texts[0]))unkernUrlText(doc,doc.getPage(i));
@@ -177,6 +190,7 @@ export async function compose(note,rendered,info,pages,{alreadyScaled=false,font
    const from=candidates[0],to=targets[0].i,p=doc.getPage(from);stripCanvas(doc,p);
    const content=streams(doc,p).map(s=>new TextDecoder().decode(decode(s))).join(' '),sizes=[...content.matchAll(/\/[A-Za-z0-9]+\s+([\d.]+)\s+Tf/g)].map(m=>Number(m[1]));
    const density=(info.metadata.default_page_dimensions?.[info.metadata.orientation?1:0]||0)/360;
+   if(fontBytes&&!nativeFont)nativeFont=fontkit.create(fontBytes);
    const layout=nativeFont&&sizes.length===1&&density>0?urlLayout(body,targets[0].s,pages[to],sizes[0],density):null;
    if(layout&&layout.baseline+layout.fontSize*.35<pages[to].header.height){movedBody.set(to,{layout});}
    else{const embedded=await doc.embedPage(p);await doc.flush();movedBody.set(to,{embedded,width:p.getWidth(),height:p.getHeight()});}
