@@ -8,6 +8,7 @@ import { analyzePlotCsv, studyNotes, arrheniusReport } from './science-tools.js'
 import { extractStoredLatex, exportSourceSvg } from './source-exports.js';
 import { recognizeGrid, spreadsheetBytes } from './table-tools.js';
 import { recognizeMath } from './math-ink.js';
+import { exportDrawio,suggestRegions } from './diagram-tools.js';
 
 const diagnosticFields = [
     'text_diagnostics', 'object_diagnostics', 'geometry_diagnostics',
@@ -167,7 +168,7 @@ export async function start(bridge) {
             }
             else {
                 const replay=request({kind:'replay',page:page-1});
-                result=kind==='csv'?digitizePlot(replay,calibration):kind==='rxn'?reactionRxn(replay,{multipleBonds:calibration?.multipleBonds===true}):skeletalMol(replay,{multipleBonds:calibration?.multipleBonds===true});
+                result=kind==='drawio'?exportDrawio(replay):kind==='json'?suggestRegions(replay):kind==='csv'?digitizePlot(replay,calibration):kind==='rxn'?reactionRxn(replay,{multipleBonds:calibration?.multipleBonds===true}):skeletalMol(replay,{multipleBonds:calibration?.multipleBonds===true});
             }
             bridge.analysisResult(kind==='texink'?'tex':kind,result.content,result.summary);
         }catch(error){bridge.analysisResult(kind==='texink'?'tex':kind,'',String(error));}
