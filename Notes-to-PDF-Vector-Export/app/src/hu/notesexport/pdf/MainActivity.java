@@ -383,7 +383,7 @@ public final class MainActivity extends Activity {
         bookmarkButton.setEnabled(idle);
         mergeButton.setEnabled(idle);
         searchButton.setEnabled(idle);
-        editPdfButton.setEnabled(idle);studyButton.setEnabled(idle && converted && !recognizedText.equals("[]"));ocrButton.setEnabled(idle);
+        editPdfButton.setEnabled(idle);studyButton.setEnabled(idle);ocrButton.setEnabled(idle);
         analysisButton.setEnabled(idle && note != null && vectorUnlocked);
         previewButton.setEnabled(converted && idle);
         pngButton.setEnabled(converted && idle);pptxButton.setEnabled(converted && idle);
@@ -697,6 +697,7 @@ public final class MainActivity extends Activity {
     private void showAnalysis(String kind,String content,String summary){
         if(isDestroyed())return;busy=false;updateButtons();
         if(content.isEmpty()){new AlertDialog.Builder(this).setTitle(tr("No reliable candidate","Nincs megbízható jelölt")).setMessage(summary).setPositiveButton("OK",null).show();return;}
+        if(kind.equals("cards")){showCardCandidates(content,summary);return;}
         analysisFormat=kind;analysisContent=content;
         AlertDialog.Builder review=new AlertDialog.Builder(this).setTitle(tr("Review experimental candidate","Kísérleti eredmény ellenőrzése"));
         if(kind.equals("mol")){
@@ -762,12 +763,100 @@ public final class MainActivity extends Activity {
         })); d.show();
     }
     private void chooseStudy(){
-        if(!ready||busy||recognizedText.equals("[]"))return;
+        if(!ready||busy)return;
+        final boolean hasText=!recognizedText.equals("[]");
+        String[] items=hasText?new String[]{tr("Review due cards","Esedékes kártyák ismétlése"),tr("Browse / edit local cards","Helyi kártyák böngészése / szerkesztése"),tr("Create cards from recognized text","Kártyák készítése felismert szövegből"),tr("Extractive overview (Markdown)","Kivonatos áttekintés (Markdown)"),tr("Export local deck (Anki TSV)","Helyi pakli exportálása (Anki TSV)"),tr("Clear local deck","Helyi pakli törlése")}:
+            new String[]{tr("Review due cards","Esedékes kártyák ismétlése"),tr("Browse / edit local cards","Helyi kártyák böngészése / szerkesztése"),tr("Export local deck (Anki TSV)","Helyi pakli exportálása (Anki TSV)"),tr("Clear local deck","Helyi pakli törlése")};
         new AlertDialog.Builder(this).setTitle(tr("Local study tools","Helyi tanulási segédletek"))
-            .setItems(new String[]{tr("Extractive overview (Markdown)","Kivonatos áttekintés (Markdown)"),tr("Definition cards (Anki TSV)","Definíciós kártyák (Anki TSV)")},(d,w)->{
+            .setItems(items,(d,w)->{
+                if(w==0){reviewNextCard();return;}
+                if(w==1){browseCards();return;}
+                if(w==(hasText?4:2)){exportCards();return;}
+                if(w==(hasText?5:3)){
+                    new AlertDialog.Builder(this).setMessage(tr("Delete all local cards and review progress?","Törlöd az összes helyi kártyát és ismétlési előzményt?"))
+                        .setNegativeButton(android.R.string.cancel,null).setPositiveButton("OK",(x,y)->StudyDeck.clear(this)).show();return;
+                }
                 busy=true;updateButtons();
-                engine.evaluateJavascript("globalThis.studyText("+org.json.JSONObject.quote(recognizedText)+","+org.json.JSONObject.quote(w==0?"md":"tsv")+")",null);
+                engine.evaluateJavascript("globalThis.studyText("+org.json.JSONObject.quote(recognizedText)+","+org.json.JSONObject.quote(w==2?"cards":"md")+")",null);
             }).show();
+    }
+    private void showCardCandidates(String json,String summary){
+        try{
+            org.json.JSONArray candidates=new org.json.JSONArray(json);
+            if(candidates.length()<1||candidates.length()>100)throw new org.json.JSONException("Invalid card count");
+            String[] labels=new String[candidates.length()];boolean[] selected=new boolean[candidates.length()];java.util.Arrays.fill(selected,true);
+            for(int i=0;i<labels.length;i++){
+                org.json.JSONObject c=candidates.getJSONObject(i);
+                labels[i]=c.getString("front")+"\n→ "+c.getString("back")+"\n"+tr("Page ","Oldal ")+c.getInt("page");
+            }
+            new AlertDialog.Builder(this).setTitle(tr("Review candidate cards","Kártyajelöltek ellenőrzése"))
+                .setMultiChoiceItems(labels,selected,(d,w,checked)->selected[w]=checked)
+                .setNegativeButton(android.R.string.cancel,null).setPositiveButton(tr("Store selected locally","Kiválasztottak helyi mentése"),(d,w)->{
+                    try{
+                        int added=StudyDeck.add(this,pdfName,candidates,selected);
+                        status.setText(added+tr(" cards stored on this device."," kártya mentve az eszközön."));
+                        browseCards();
+                    }catch(Exception ex){status.setText(tr("Deck limit or invalid cards.","Paklikorlát vagy érvénytelen kártyák."));}
+                }).show();
+        }catch(Exception ex){status.setText(tr("Invalid card candidates.","Érvénytelen kártyajelöltek."));}
+    }
+    private void reviewNextCard(){
+        if(isDestroyed())return;
+        try{
+            org.json.JSONObject card=StudyDeck.nextDue(this,System.currentTimeMillis());
+            if(card==null){new AlertDialog.Builder(this).setTitle(tr("No due cards","Nincs esedékes kártya"))
+                .setMessage(tr("Review is complete for now. You can browse or edit stored cards.","Jelenleg nincs ismétlendő kártya. A tárolt kártyákat böngészheted és szerkesztheted."))
+                .setPositiveButton("OK",null).show();return;}
+            new AlertDialog.Builder(this).setTitle(card.getString("front")).setMessage(card.optString("source"))
+                .setNegativeButton(android.R.string.cancel,null).setPositiveButton(tr("Reveal answer","Válasz megjelenítése"),(d,w)->{
+                    new AlertDialog.Builder(this).setTitle(card.optString("front")).setMessage(card.optString("back")+"\n\n"+card.optString("source"))
+                        .setNegativeButton(tr("Again","Újra"),(x,y)->rateCard(card,false))
+                        .setNeutralButton(tr("Stop","Befejezés"),null)
+                        .setPositiveButton(tr("Know it","Tudom"),(x,y)->rateCard(card,true)).show();
+                }).show();
+        }catch(Exception ex){status.setText(tr("Could not load local cards.","A helyi kártyák nem tölthetők be."));}
+    }
+    private void rateCard(org.json.JSONObject card,boolean known){
+        try{StudyDeck.rate(this,card.getString("id"),known,System.currentTimeMillis());reviewNextCard();}
+        catch(Exception ex){status.setText(tr("Could not save review.","Az ismétlés nem menthető."));}
+    }
+    private void browseCards(){
+        try{
+            org.json.JSONArray cards=StudyDeck.read(this);
+            if(cards.length()==0){
+                new AlertDialog.Builder(this).setTitle(tr("Local deck is empty","A helyi pakli üres"))
+                    .setPositiveButton(tr("Add card","Kártya hozzáadása"),(d,w)->editCard(null)).setNegativeButton(android.R.string.cancel,null).show();return;
+            }
+            String[] labels=new String[cards.length()];
+            for(int i=0;i<labels.length;i++){org.json.JSONObject c=cards.getJSONObject(i);labels[i]=c.getString("front")+"\n"+c.getString("back")+"\n"+c.optString("source");}
+            new AlertDialog.Builder(this).setTitle(cards.length()+tr(" local cards"," helyi kártya"))
+                .setItems(labels,(d,w)->editCard(cards.optJSONObject(w)))
+                .setNegativeButton(android.R.string.cancel,null).setPositiveButton(tr("Add card","Kártya hozzáadása"),(d,w)->editCard(null)).show();
+        }catch(Exception ex){status.setText(tr("Cannot read deck.","A pakli nem olvasható."));}
+    }
+    private void editCard(org.json.JSONObject card){
+        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);form.setPadding(dp(16),dp(8),dp(16),dp(8));
+        android.widget.EditText front=new android.widget.EditText(this),back=new android.widget.EditText(this);
+        front.setHint(tr("Question","Kérdés"));back.setHint(tr("Answer","Válasz"));
+        front.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE);back.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        if(card!=null){front.setText(card.optString("front"));back.setText(card.optString("back"));}
+        add(form,front,0);add(form,back,4);
+        AlertDialog.Builder editor=new AlertDialog.Builder(this).setTitle(tr("Edit study card","Tanulókártya szerkesztése")).setView(form)
+            .setNegativeButton(android.R.string.cancel,null).setPositiveButton("OK",null);
+        if(card!=null)editor.setNeutralButton(tr("Delete","Törlés"),(d,w)->new AlertDialog.Builder(this).setMessage(tr("Delete this card?","Törlöd ezt a kártyát?"))
+            .setNegativeButton(android.R.string.cancel,null).setPositiveButton("OK",(x,y)->{
+                try{StudyDeck.delete(this,card.optString("id"));browseCards();}catch(Exception ex){status.setText(tr("Delete failed.","A törlés sikertelen."));}
+            }).show());
+        AlertDialog dialog=editor.create();
+        dialog.setOnShowListener(v->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(w->{
+            try{StudyDeck.edit(this,card==null?null:card.optString("id"),front.getText().toString(),back.getText().toString());dialog.dismiss();browseCards();}
+            catch(Exception ex){front.setError(tr("Invalid or duplicate card (question 2–300, answer 1–500 characters).","Hibás vagy ismétlődő kártya (kérdés 2–300, válasz 1–500 karakter)."));}
+        }));dialog.show();
+    }
+    private void exportCards(){
+        try{String tsv=StudyDeck.exportTsv(this);if(tsv.isEmpty()){status.setText(tr("No cards to export.","Nincs exportálható kártya."));return;}
+            showAnalysis("tsv",tsv,tr("Two-column Anki TSV with source references. Review before import.","Kétoszlopos Anki TSV forráshivatkozásokkal. Importálás előtt ellenőrizd."));
+        }catch(Exception ex){status.setText(tr("Deck export failed.","A pakli exportálása sikertelen."));}
     }
     private void editExistingPdf(Uri source){
         if(!ready||busy||source==null||!"content".equals(source.getScheme()))return;
@@ -1251,7 +1340,7 @@ public final class MainActivity extends Activity {
         }
 
         @JavascriptInterface public void analysisResult(String kind,String content,String summary) {
-            if (!(kind.equals("csv") || kind.equals("mol") || kind.equals("md") || kind.equals("tsv") || kind.equals("tex") || kind.equals("svg") || kind.equals("xlsx") || kind.equals("txt")) || content.length()>2000000) { content=""; summary="Invalid analysis output."; }
+            if (!(kind.equals("csv") || kind.equals("mol") || kind.equals("md") || kind.equals("tsv") || kind.equals("tex") || kind.equals("svg") || kind.equals("xlsx") || kind.equals("txt") || kind.equals("cards")) || content.length()>2000000) { content=""; summary="Invalid analysis output."; }
             final String output=content, message=summary;
             runOnUiThread(() -> showAnalysis(kind,output,message));
         }

@@ -54,6 +54,7 @@ export function analyzePlotCsv(csv){
  return {content:lines.join('\n'),summary:'Numerical results from candidate chart data. Verify calibration and curve selection before use.'};
 }
 export function studyNotes(json,mode){
+ if(mode==='cards'){const cards=generateStudyCards(json);return {content:JSON.stringify(cards),summary:cards.length+' source-grounded candidate cards. Review before storing locally.'};}
  const pages=JSON.parse(json);
  if(!Array.isArray(pages)||json.length>2000000)throw Error('Invalid recognized text.');
  const lines=[],seen=new Set();
@@ -82,4 +83,41 @@ export function studyNotes(json,mode){
  for(const l of lines){const n=counts.get(l.page)||0;if(n>=3)continue;counts.set(l.page,n+1);selected.push('- [p. '+l.page+'] '+l.t);if(selected.length>=40)break;}
  if(!selected.length)throw Error('No recognized text.');
  return {content:'# Extractive note overview\n\n'+selected.join('\n')+'\n',summary:'Extracted first distinct lines, not a generative or semantic summary.'};
+}
+
+// Extract source-grounded candidate cards, including explicit question/answer
+// pairs and numerical cloze prompts. Never invent an answer or infer a definition.
+export function generateStudyCards(json){
+ if(typeof json!=='string'||json.length>2000000)throw Error('Invalid recognized text.');
+ const pages=JSON.parse(json);if(!Array.isArray(pages))throw Error('Invalid recognized text.');
+ const cards=[],seen=new Set();
+ const add=(front,back,page,kind)=>{
+  front=front.trim();back=back.trim();
+  if(front.length<2||front.length>300||back.length<1||back.length>500||front===back)return;
+  const key=(front+'\u0000'+back).normalize('NFC').toLowerCase();
+  if(seen.has(key)||cards.length>=100)return;
+  seen.add(key);cards.push({front,back,page,kind});
+ };
+ for(const p of pages){
+  if(!Number.isInteger(p.page)||p.page<1||typeof p.text!=='string')continue;
+  const lines=p.text.split(/[\r\n]+/).map(x=>x.trim().replace(/\s+/g,' ')).filter(Boolean);
+  for(let i=0;i<lines.length&&cards.length<100;i++){
+   const line=lines[i];if(line.length>500)continue;
+   const q=line.match(/^(?:Q|Question|Kérdés|K)\s*:\s*(.+)$/iu);
+   const answer=lines[i+1]?.match(/^(?:A|Answer|Válasz|V)\s*:\s*(.+)$/iu);
+   if(q&&answer){add(q[1],answer[1],p.page,'qa');i++;continue;}
+   if(line.endsWith('?')&&answer){add(line,answer[1],p.page,'qa');i++;continue;}
+   if(/^(?:A|Answer|Válasz|V|Q|Question|Kérdés|K)\s*:/iu.test(line))continue;
+   const d=line.match(/^(.{2,90}?)(?:\s*:\s*|\s+[–—=]\s+)(.{3,220})$/u);
+   if(d){add(d[1],d[2],p.page,'definition');continue;}
+   // Numeric cloze: preserve surrounding wording and exact source value.
+   const n=line.match(/(?<![\p{L}\d.,])[-−]?\d+(?:[.,]\d+)?\s*(?:%|°C|kPa|MPa|bar|kJ\/mol|J\/mol|mol\/L|kg\/m³|mg\/L|mL\/min|L\/min|mmol\/L|K|s|min|h|kg|g|mL|L)(?![\p{L}\d])/u);
+   if(n&&line.length>=20&&line.length<=300&&/\p{L}{3}/u.test(line)){
+    add(line.slice(0,n.index)+'[…]'+line.slice(n.index+n[0].length),n[0].trim(),p.page,'cloze');
+   }
+  }
+  if(cards.length>=100)break;
+ }
+ if(!cards.length)throw Error('No explicit definitions, question–answer pairs or numeric statements found.');
+ return cards;
 }
