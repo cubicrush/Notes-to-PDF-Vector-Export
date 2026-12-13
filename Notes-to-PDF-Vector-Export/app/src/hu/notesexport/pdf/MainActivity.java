@@ -555,7 +555,7 @@ public final class MainActivity extends Activity {
             status.setText(NativeJob.COPYING.equals(s)?tr("Preparing background input…","Háttérexport bemenetének előkészítése…"):tr("Native background export…","Natív háttérexport…"));
             updateButtons();return;
         }
-        if(NativeJob.DONE.equals(s)&&NativeJob.result(this).isFile()&&(nativeAttached||!busy&&!destinationOpen&&!adShowing)){
+        if(NativeJobPolicy.canCollect(s,NativeJob.result(this).isFile(),nativeAttached,!busy&&!destinationOpen&&!adShowing)){
             // Move the finished artifact to the existing save/preview pipeline.
             try{
                 File out=File.createTempFile("note-",".pdf",getCacheDir());

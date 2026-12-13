@@ -34,11 +34,12 @@ public final class NativeJobService extends Service {
         if(running)return START_NOT_STICKY;
         Notification n=notification("Preparing native PDF");
         if(Build.VERSION.SDK_INT>=29)startForeground(ID,n,ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);else startForeground(ID,n);
-        running=true;cancelRequested=false;
+        running=true; // start() caller resets cancellation before enqueueing.
         final Uri source=intent==null?null:intent.getData();
         worker.execute(()->{
             try{
-                if(NativeJob.COPYING.equals(NativeJob.state(this))){
+                if(cancelRequested)throw new IOException("Cancelled");
+                if(NativeJobPolicy.mustCopy(NativeJob.state(this),NativeJob.completeInput(this))){
                     if(source==null||!"content".equals(source.getScheme()))throw new IOException("Missing source");
                     NativeJob.copy(this,source,()->cancelRequested||Thread.currentThread().isInterrupted());
                 }

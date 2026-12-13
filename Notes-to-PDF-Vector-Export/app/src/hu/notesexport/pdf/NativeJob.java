@@ -49,5 +49,6 @@ final class NativeJob {
         set(c,READY);
     }
     // A completed input survives process death; a partial input never qualifies.
-    static boolean canRestart(Context c){String s=state(c);return (READY.equals(s)||RUNNING.equals(s)||FAILED.equals(s))&&input(c).isFile()&&input(c).length()>0;}
+    static boolean completeInput(Context c){return input(c).isFile()&&input(c).length()>0&&input(c).length()<=256L*1024*1024;}
+    static boolean canRestart(Context c){return NativeJobPolicy.canRestart(state(c),completeInput(c));}
 }
