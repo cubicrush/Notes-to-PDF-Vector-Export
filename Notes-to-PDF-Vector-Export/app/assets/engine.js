@@ -132,6 +132,14 @@ export async function start(bridge) {
             write(r.bytes);bridge.finish(r.pages,'',false,'');
         }catch(error){bridge.error('Could not edit PDF.',String(error));}
     };
+    globalThis.semanticSearch=async query=>{
+        try{
+            const pages=JSON.parse(bridge.semanticPages());
+            const {searchLocalSemantics}=await import('./semantic-neural.js');
+            const r=await searchLocalSemantics(query,pages,(done,total)=>onProgress('Semantic indexing',done,total),()=>bridge.isCancelled());
+            bridge.analysisResult('md',r.content,r.summary);
+        }catch(error){bridge.analysisResult('md','',String(error));}
+    };
     globalThis.analyzeArrhenius=(csv,unit)=>{
         try{const r=arrheniusReport(csv,unit);bridge.analysisResult('md',r.content,r.summary);}catch(error){bridge.analysisResult('md','',String(error));}
     };

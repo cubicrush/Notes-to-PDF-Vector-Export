@@ -321,6 +321,8 @@ public final class MainActivity extends Activity {
                         case "/Roboto-Regular.ttf": return asset("Roboto-Regular.ttf", "font/ttf", null);
                         case "/fflate.js": return asset("fflate.js", "text/javascript", "utf-8");
                         case "/engine.js": return asset("engine.js", "text/javascript", "utf-8");
+                        case "/semantic-tools.js": return asset("semantic-tools.js", "text/javascript", "utf-8");
+                        case "/semantic-neural.js": return asset("semantic-neural.js", "text/javascript", "utf-8");
                         case "/math-neural.js": return asset("math-neural.js", "text/javascript", "utf-8");
                         case "/math-ink.js": return asset("math-ink.js", "text/javascript", "utf-8");
                         case "/table-tools.js": return asset("table-tools.js", "text/javascript", "utf-8");
@@ -668,6 +670,10 @@ public final class MainActivity extends Activity {
                 if(w==9&&!neuralModelAvailable()){status.setText(tr("Optional model debug build and sufficient memory required.","A külön modell-tesztverzió és elegendő szabad memória szükséges."));return;}
                 analysisParameters(new String[]{"csv","mol","tex","svg","xlsx","texink","rxn","drawio","json","texneural","mollabel"}[w]);
             }).show();
+    }
+    private boolean semanticModelAvailable(){
+        if(!neuralModelAvailable())return false;
+        try(InputStream ignored=getAssets().open("ml/models/Xenova/paraphrase-multilingual-MiniLM-L12-v2/config.json")){return true;}catch(IOException ex){return false;}
     }
     private boolean neuralModelAvailable(){
         if(!BuildConfig.DEMO_ADS)return false;
@@ -1404,13 +1410,15 @@ public final class MainActivity extends Activity {
     private void searchIndex() {
         android.widget.EditText field=new android.widget.EditText(this);field.setSingleLine(true);
         android.widget.CheckBox question=new android.widget.CheckBox(this);question.setText(tr("Question mode: source excerpts (not an AI answer)","Kérdésmód: forrásrészletek (nem AI-válasz)"));
-        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);form.setPadding(dp(16),dp(8),dp(16),dp(8));add(form,field,0);add(form,question,4);
+        android.widget.CheckBox semantic=new android.widget.CheckBox(this);semantic.setText(tr("Semantic search (optional model APK)","Szemantikus keresés (külön modell-APK)"));semantic.setEnabled(semanticModelAvailable());
+        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);form.setPadding(dp(16),dp(8),dp(16),dp(8));add(form,field,0);add(form,question,4);add(form,semantic,4);
         new AlertDialog.Builder(this).setTitle(tr("Search recognized notes","Keresés a felismert jegyzetekben")).setView(form)
             .setNegativeButton(android.R.string.cancel,null).setNeutralButton(tr("Clear index","Index törlése"),(d,w)->
                 new AlertDialog.Builder(this).setMessage(tr("Delete all locally indexed text?","Törlöd az összes helyi indexelt szöveget?"))
                     .setNegativeButton(android.R.string.cancel,null).setPositiveButton("OK",(x,y)->NoteIndex.clear(this)).show())
             .setPositiveButton(tr("Search","Keresés"),(d,w)->{
                 String query=field.getText().toString();boolean mode=question.isChecked();busy=true;updateButtons();
+                if(semantic.isChecked()&&semanticModelAvailable()){cancelled=false;cancellable=false;engine.evaluateJavascript("globalThis.semanticSearch("+org.json.JSONObject.quote(query)+")",null);return;}
                 io.execute(()->{
                     String result;
                     try{result=NoteIndex.search(this,query,mode);}catch(Exception ex){result=null;}
@@ -1652,6 +1660,9 @@ public final class MainActivity extends Activity {
         }
         @JavascriptInterface public boolean isCancelled() { return isConversionCancelled() || isDestroyed(); }
         @JavascriptInterface public void workProgress(String phase, int done, int total) { runOnUiThread(() -> showProgress(phase,done,total)); }
+        @JavascriptInterface public String semanticPages(){
+            try{return NoteIndex.semanticPages(MainActivity.this);}catch(Exception ex){return "[]";}
+        }
         @JavascriptInterface public void setRecognizedText(String value) { if (!isConversionCancelled() && value != null && value.length() <= 2000000) recognizedText = value; }
         @JavascriptInterface public boolean prepareInk(String language) {
             runOnUiThread(() -> { if (!isDestroyed()) status.setText(tr("Preparing handwriting model…","Kézírásmodell előkészítése…")); });

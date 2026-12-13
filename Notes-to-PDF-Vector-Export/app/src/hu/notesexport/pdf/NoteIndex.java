@@ -45,5 +45,20 @@ final class NoteIndex {
         }
         return out.toString();
     }
+    // Source pages only, never URLs or external files. The semantic pipeline
+    // chunks these in the local WebView and reports its explicit scope limit.
+    static String semanticPages(Context c)throws JSONException{
+        JSONArray all=new JSONArray(prefs(c).getString("notes","[]")),out=new JSONArray();
+        for(int i=0;i<all.length();i++){
+            JSONObject note=all.getJSONObject(i);String title=note.getString("name");JSONArray pages=note.optJSONArray("pages");
+            if(pages==null)out.put(new JSONObject().put("title",title).put("page",0).put("text",note.getString("text")));
+            else for(int j=0;j<pages.length();j++){
+                JSONObject p=pages.getJSONObject(j);
+                out.put(new JSONObject().put("title",title).put("page",p.getInt("page")).put("text",p.getString("text")));
+            }
+            if(out.length()>1000)throw new JSONException("Semantic page limit");
+        }
+        String json=out.toString();if(json.length()>1500000)throw new JSONException("Semantic source limit");return json;
+    }
     static void clear(Context c){prefs(c).edit().clear().apply();}
 }
