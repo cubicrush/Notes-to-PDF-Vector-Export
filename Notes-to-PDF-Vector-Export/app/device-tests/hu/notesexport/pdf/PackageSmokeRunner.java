@@ -65,9 +65,43 @@ public final class PackageSmokeRunner extends Instrumentation {
             }
         }finally{apkg.delete();dbFile.delete();if(image!=null)image.delete();}
     }
+    private void runNativeSmoke()throws Exception{
+        android.content.Context ctx=getTargetContext();
+        require(NativeRenderer.available(),"native library loaded");
+        File input=File.createTempFile("native-smoke-",".sdocx",ctx.getCacheDir());
+        File output=File.createTempFile("native-smoke-",".pdf",ctx.getCacheDir());
+        File dir=new File(ctx.getCacheDir(),"smoke-checkpoint-"+java.util.UUID.randomUUID());
+        try{
+            try(InputStream in=getContext().getAssets().open("native_body_table.sdocx");OutputStream out=new FileOutputStream(input)){
+                byte[] buffer=new byte[8192];int n;while((n=in.read(buffer))!=-1)out.write(buffer,0,n);
+            }
+            boolean paused=false;
+            try{NativeRenderer.checkpoint(input,output,"1",dir,1,(done,total)->done==0);}
+            catch(IOException expected){paused=true;}
+            require(paused,"native progress callback pauses");
+            File checkpoint=new File(dir,"page-00000.pdf");
+            require(checkpoint.length()>8,"completed page retained");
+            long stamp=checkpoint.lastModified();
+            require(NativeRenderer.checkpoint(input,output,"1",dir,1,(done,total)->true)==1,"resume page count");
+            require(checkpoint.lastModified()==stamp,"checkpoint not rewritten");
+            try(android.os.ParcelFileDescriptor fd=android.os.ParcelFileDescriptor.open(output,android.os.ParcelFileDescriptor.MODE_READ_ONLY);
+                android.graphics.pdf.PdfRenderer renderer=new android.graphics.pdf.PdfRenderer(fd)){
+                require(renderer.getPageCount()==1,"Android opens generated PDF");
+                try(android.graphics.pdf.PdfRenderer.Page page=renderer.openPage(0)){
+                    require(page.getWidth()>0&&page.getHeight()>0,"valid dimensions");
+                    Bitmap image=Bitmap.createBitmap(128,128,Bitmap.Config.ARGB_8888);
+                    try{image.eraseColor(Color.WHITE);page.render(image,null,null,android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);}
+                    finally{image.recycle();}
+                }
+            }
+        }finally{
+            input.delete();output.delete();
+            File[] files=dir.listFiles();if(files!=null)for(File file:files)file.delete();dir.delete();
+        }
+    }
     @Override public void onStart(){
         Bundle result=new Bundle();
-        try{runSmoke();result.putString("stream","\nAPKG_DEVICE_SMOKE=PASS\n");finish(Activity.RESULT_OK,result);}
-        catch(Throwable ex){result.putString("stream","\nAPKG_DEVICE_SMOKE=FAIL\n"+android.util.Log.getStackTraceString(ex));finish(Activity.RESULT_CANCELED,result);}
+        try{runSmoke();runNativeSmoke();result.putString("stream","\nAPKG_DEVICE_SMOKE=PASS\nNATIVE_DEVICE_SMOKE=PASS\n");finish(Activity.RESULT_OK,result);}
+        catch(Throwable ex){result.putString("stream","\nDEVICE_SMOKE=FAIL\n"+android.util.Log.getStackTraceString(ex));finish(Activity.RESULT_CANCELED,result);}
     }
 }

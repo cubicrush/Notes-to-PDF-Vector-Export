@@ -23,7 +23,7 @@ android {
     sourceSets {
         main { manifest.srcFile 'AndroidManifest.xml'; java.srcDirs = ['src']; assets.srcDirs = ['assets']; res.srcDirs = ['res'] }
         test { java.srcDirs = ['tests'] }
-        androidTest { java.srcDirs = ['device-tests'] }
+        androidTest { java.srcDirs = ['device-tests']; assets.srcDirs = ['../engine/crates/sdocx/tests/fixtures'] }
     }
     signingConfigs {
         publisher {

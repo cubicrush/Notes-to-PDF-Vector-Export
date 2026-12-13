@@ -223,8 +223,7 @@ jobs:
           retention-days: 14
 
   device-smoke:
-    name: Optional Android emulator APKG smoke test
-    if: github.event_name == 'workflow_dispatch'
+    name: Android emulator APKG and JNI smoke tests
     needs: [android]
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -255,8 +254,9 @@ jobs:
           test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = "1"
           adb install -t apks/app-debug.apk
           adb install -t apks/app-debug-androidTest.apk
-          adb shell am instrument -w hu.notesexport.pdf.fixed.debug.test/hu.notesexport.pdf.PackageSmokeRunner | tr -d '\r' | tee /tmp/device-smoke.log
+          timeout 180 adb shell am instrument -w hu.notesexport.pdf.fixed.debug.test/hu.notesexport.pdf.PackageSmokeRunner | tr -d '\r' | tee /tmp/device-smoke.log
           grep -Fx APKG_DEVICE_SMOKE=PASS /tmp/device-smoke.log
+          grep -Fx NATIVE_DEVICE_SMOKE=PASS /tmp/device-smoke.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
