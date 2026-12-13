@@ -46,7 +46,7 @@ public final class MainActivity extends Activity {
             "Support emails and their attachments are deleted one month after the support case is closed.";
     private static final int PICK_NOTE = 100;
     private static final int SAVE_PDF = 101;
-    private static final int PICK_PDFS = 102, SAVE_TEXT = 103, SAVE_ANALYSIS = 105, PICK_EDIT_PDF = 106, SAVE_PNG = 107, PICK_OCR_IMAGE = 108, SAVE_PPTX = 109, PICK_STUDY_TSV = 110, SAVE_APKG = 111;
+    private static final int PICK_PDFS = 102, SAVE_TEXT = 103, SAVE_ANALYSIS = 105, PICK_EDIT_PDF = 106, SAVE_PNG = 107, PICK_OCR_IMAGE = 108, SAVE_PPTX = 109, PICK_STUDY_TSV = 110, SAVE_APKG = 111, PICK_APKG = 112;
     private static final String HOST = "notes-export.invalid";
     private static final String ORIGIN = "https://" + HOST;
     private static final int GREEN = Color.rgb(23, 77, 68);
@@ -431,7 +431,7 @@ public final class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
-        if (request == SAVE_PDF || request == SAVE_TEXT || request == PICK_PDFS || request == SAVE_ANALYSIS || request == PICK_EDIT_PDF || request == SAVE_PNG || request == PICK_OCR_IMAGE || request == SAVE_PPTX || request == PICK_STUDY_TSV || request == SAVE_APKG) { destinationOpen = false; updateButtons(); }
+        if (request == SAVE_PDF || request == SAVE_TEXT || request == PICK_PDFS || request == SAVE_ANALYSIS || request == PICK_EDIT_PDF || request == SAVE_PNG || request == PICK_OCR_IMAGE || request == SAVE_PPTX || request == PICK_STUDY_TSV || request == SAVE_APKG || request == PICK_APKG) { destinationOpen = false; updateButtons(); }
         if (result != RESULT_OK || data == null) return;
         if (request == PICK_PDFS) { startMerge(data); return; }
         if (data.getData() == null) return;
@@ -443,6 +443,7 @@ public final class MainActivity extends Activity {
         if (request == SAVE_PPTX) { writePptx(data.getData()); return; }
         if (request == PICK_STUDY_TSV) { importStudyTsv(data.getData()); return; }
         if (request == SAVE_APKG) { writeAnkiPackage(data.getData()); return; }
+        if (request == PICK_APKG) { importAnkiPackage(data.getData()); return; }
         if (request == PICK_NOTE) {
             if (ready) openNote(data.getData());
             else pendingNote = data.getData();
@@ -815,13 +816,14 @@ public final class MainActivity extends Activity {
     private void chooseStudy(){
         if(!ready||busy)return;
         final boolean hasText=!recognizedText.equals("[]");
-        String[] items=hasText?new String[]{tr("Review due cards","Esedékes kártyák ismétlése"),tr("Browse / edit local cards","Helyi kártyák böngészése / szerkesztése"),tr("Create cards from recognized text","Kártyák készítése felismert szövegből"),tr("Extractive overview (Markdown)","Kivonatos áttekintés (Markdown)"),tr("Export local deck (Anki TSV)","Helyi pakli exportálása (Anki TSV)"),tr("Clear local deck","Helyi pakli törlése"),tr("Study statistics","Tanulási statisztikák"),tr("Practice exam","Gyakorlóteszt"),tr("Import plain Anki TSV","Egyszerű Anki TSV importálása"),tr("Create image occlusion card","Képkitakarásos kártya készítése"),tr("Export Anki package (experimental)","Anki csomag exportja (kísérleti)")}:
-            new String[]{tr("Review due cards","Esedékes kártyák ismétlése"),tr("Browse / edit local cards","Helyi kártyák böngészése / szerkesztése"),tr("Export local deck (Anki TSV)","Helyi pakli exportálása (Anki TSV)"),tr("Clear local deck","Helyi pakli törlése"),tr("Study statistics","Tanulási statisztikák"),tr("Practice exam","Gyakorlóteszt"),tr("Import plain Anki TSV","Egyszerű Anki TSV importálása"),tr("Create image occlusion card","Képkitakarásos kártya készítése"),tr("Export Anki package (experimental)","Anki csomag exportja (kísérleti)")};
+        String[] items=hasText?new String[]{tr("Review due cards","Esedékes kártyák ismétlése"),tr("Browse / edit local cards","Helyi kártyák böngészése / szerkesztése"),tr("Create cards from recognized text","Kártyák készítése felismert szövegből"),tr("Extractive overview (Markdown)","Kivonatos áttekintés (Markdown)"),tr("Export local deck (Anki TSV)","Helyi pakli exportálása (Anki TSV)"),tr("Clear local deck","Helyi pakli törlése"),tr("Study statistics","Tanulási statisztikák"),tr("Practice exam","Gyakorlóteszt"),tr("Import plain Anki TSV","Egyszerű Anki TSV importálása"),tr("Create image occlusion card","Képkitakarásos kártya készítése"),tr("Export Anki package (experimental)","Anki csomag exportja (kísérleti)"),tr("Import legacy APKG text cards","Régi APKG szöveges kártyák importja")}:
+            new String[]{tr("Review due cards","Esedékes kártyák ismétlése"),tr("Browse / edit local cards","Helyi kártyák böngészése / szerkesztése"),tr("Export local deck (Anki TSV)","Helyi pakli exportálása (Anki TSV)"),tr("Clear local deck","Helyi pakli törlése"),tr("Study statistics","Tanulási statisztikák"),tr("Practice exam","Gyakorlóteszt"),tr("Import plain Anki TSV","Egyszerű Anki TSV importálása"),tr("Create image occlusion card","Képkitakarásos kártya készítése"),tr("Export Anki package (experimental)","Anki csomag exportja (kísérleti)"),tr("Import legacy APKG text cards","Régi APKG szöveges kártyák importja")};
         new AlertDialog.Builder(this).setTitle(tr("Local study tools","Helyi tanulási segédletek"))
             .setItems(items,(d,w)->{
                 if(w==0){chooseStudySubject(true);return;}
                 if(w==1){chooseStudySubject(false);return;}
                 if(w==(hasText?4:2)){exportCards();return;}
+                if(w==(hasText?11:9)){chooseApkgImport();return;}
                 if(w==(hasText?10:8)){chooseAnkiPackage();return;}
                 if(w==(hasText?9:7)){chooseOcclusion();return;}
                 if(w==(hasText?8:6)){destinationOpen=true;updateButtons();startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE),PICK_STUDY_TSV);return;}
@@ -958,12 +960,13 @@ public final class MainActivity extends Activity {
             }catch(Exception ex){runOnUiThread(()->{if(!isDestroyed()){busy=false;updateButtons();status.setText(tr("TSV import failed. Use plain UTF-8, two columns, maximum 100 cards.","TSV-import sikertelen. Egyszerű UTF-8, két oszlop, legfeljebb 100 kártya."));}});}
         });
     }
-    private void showImportedCards(org.json.JSONArray cards){
+    private void showImportedCards(org.json.JSONArray cards){showImportedCards(cards,"TSV import",0);}
+    private void showImportedCards(org.json.JSONArray cards,String source,int skipped){
         String[] labels=new String[cards.length()];boolean[] chosen=new boolean[cards.length()];java.util.Arrays.fill(chosen,true);
         for(int i=0;i<cards.length();i++){org.json.JSONObject c=cards.optJSONObject(i);labels[i]=c.optString("front")+"\n"+c.optString("back");}
-        new AlertDialog.Builder(this).setTitle(tr("Review imported cards","Importált kártyák ellenőrzése")).setMultiChoiceItems(labels,chosen,(d,w,b)->chosen[w]=b)
+        new AlertDialog.Builder(this).setTitle(tr("Review imported cards","Importált kártyák ellenőrzése")+(skipped>0?" · "+skipped+tr(" skipped"," kihagyva"):"")).setMultiChoiceItems(labels,chosen,(d,w,b)->chosen[w]=b)
             .setNegativeButton(android.R.string.cancel,null).setPositiveButton(tr("Store selected","Kiválasztottak mentése"),(d,w)->{
-                try{int n=StudyDeck.add(this,"TSV import",cards,chosen,studySubject==null?"":studySubject);status.setText(n+tr(" cards imported."," kártya importálva."));}
+                try{int n=StudyDeck.add(this,source,cards,chosen,studySubject==null?"":studySubject);status.setText(n+tr(" cards imported."," kártya importálva."));}
                 catch(Exception ex){status.setText(tr("Import failed or deck full.","Import sikertelen vagy a pakli megtelt."));}
             }).show();
     }
@@ -1074,6 +1077,24 @@ public final class MainActivity extends Activity {
             try{StudyDeck.edit(this,card==null?null:card.optString("id"),front.getText().toString(),back.getText().toString(),subject.getText().toString());dialog.dismiss();browseCards();}
             catch(Exception ex){front.setError(tr("Invalid or duplicate card (question 2–300, answer 1–500 characters).","Hibás vagy ismétlődő kártya (kérdés 2–300, válasz 1–500 karakter)."));}
         }));dialog.show();
+    }
+    private void chooseApkgImport(){
+        new AlertDialog.Builder(this).setTitle(tr("Legacy APKG text import","Régi APKG szöveges import"))
+            .setMessage(tr("Only legacy Basic Front/Back text cards are imported. Images, sound, cloze cards, custom templates and review history are not imported. Review all candidates before saving.","Csak régi Basic Front/Back szöveges kártyák importálhatók. Képek, hangok, cloze kártyák, egyéni sablonok és ismétlési előzmények nem kerülnek át. Mentés előtt ellenőrizd a jelölteket."))
+            .setNegativeButton(android.R.string.cancel,null).setPositiveButton(tr("Choose package","Csomag kiválasztása"),(d,w)->{
+                destinationOpen=true;updateButtons();startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE),PICK_APKG);
+            }).show();
+    }
+    private void importAnkiPackage(Uri uri){
+        busy=true;updateButtons();io.execute(()->{
+            try(InputStream input=getContentResolver().openInputStream(uri)){
+                if(input==null)throw new IOException("Missing source");
+                AnkiImport.Result result=AnkiImport.read(this,input);
+                runOnUiThread(()->{if(!isDestroyed()){busy=false;updateButtons();showImportedCards(result.cards,"APKG import",result.skipped);}});
+            }catch(Exception|OutOfMemoryError ex){
+                runOnUiThread(()->{if(!isDestroyed()){busy=false;updateButtons();status.setText(tr("APKG import failed; use a legacy Basic deck with at most 100 supported cards.","APKG-import sikertelen; használj régi Basic paklit legfeljebb 100 támogatott kártyával."));}});
+            }
+        });
     }
     private void chooseAnkiPackage(){
         if(busy||destinationOpen)return;
