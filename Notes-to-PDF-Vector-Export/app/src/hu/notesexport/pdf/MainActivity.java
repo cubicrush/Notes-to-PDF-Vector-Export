@@ -54,6 +54,9 @@ public final class MainActivity extends Activity {
 
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private final PdfBridge bridge = new PdfBridge();
+    private final HandwritingRecognizer handwriting = new HandwritingRecognizer();
+    private String handwritingLanguage = "";
+    private Button handwritingButton;
     private volatile Uri note;
     private Uri pendingNote;
     private volatile File stagedPdf;
@@ -169,6 +172,15 @@ public final class MainActivity extends Activity {
         vectorExport = button("Watch ad for vector PDF", false);
         vectorExport.setOnClickListener(v -> requestVector());
         add(card, vectorExport, 10);
+        handwritingButton = button("Handwriting search: Off", false);
+        handwritingButton.setOnClickListener(v -> new AlertDialog.Builder(this)
+                .setTitle("Searchable handwriting (experimental)")
+                .setItems(new String[]{"Off", "English", "Hungarian"}, (dialog, which) -> {
+                    handwritingLanguage = new String[]{"", "en-US", "hu"}[which];
+                    handwritingButton.setText("Handwriting search: " + new String[]{"Off", "English", "Hungarian"}[which]);
+                    status.setText(which == 0 ? "Handwriting search disabled." : "Applies to vector export. First use downloads a language model; recognition then works offline.");
+                }).show());
+        add(card, handwritingButton, 8);
         save = button("Save PDF", false);
         save.setOnClickListener(v -> pickDestination());
         add(card, save, 10);
@@ -238,6 +250,7 @@ public final class MainActivity extends Activity {
                         case "/Roboto-Regular.ttf": return asset("Roboto-Regular.ttf", "font/ttf", null);
                         case "/fflate.js": return asset("fflate.js", "text/javascript", "utf-8");
                         case "/engine.js": return asset("engine.js", "text/javascript", "utf-8");
+                        case "/handwriting.js": return asset("handwriting.js", "text/javascript", "utf-8");
                         case "/sdocx.js": return asset("sdocx.js", "text/javascript", "utf-8");
                         case "/sdocx_bg.wasm": return asset("sdocx_bg.wasm", "application/wasm", null);
                         case "/note":
@@ -285,6 +298,7 @@ public final class MainActivity extends Activity {
     private void updateButtons() {
         boolean idle = ready && !busy && !adShowing && !destinationOpen && !ageDialogOpen;
         choose.setEnabled(idle);
+        handwritingButton.setEnabled(idle);
         imageExport.setEnabled(idle && note != null);
         vectorExport.setEnabled(idle && note != null);
         boolean entitled = vectorUnlocked;
@@ -393,7 +407,7 @@ public final class MainActivity extends Activity {
         vectorMode = vector; busy = true; converted = false;
         pdfName = displayName(note).replaceFirst("(?i)\\.sdocx$", "") + (vector ? "-vector.pdf" : "-image.pdf");
         status.setText("Converting note…"); updateButtons();
-        engine.evaluateJavascript("globalThis.exportNote()", null);
+        engine.evaluateJavascript("globalThis.exportNote(" + org.json.JSONObject.quote(vector ? handwritingLanguage : "") + ")", null);
     }
 
     private void conversionFinished() {
@@ -603,6 +617,8 @@ public final class MainActivity extends Activity {
             engine.destroy();
         }
         io.shutdownNow();
+        // Closing can wait for an in-flight model download; do not block the UI thread.
+        new Thread(handwriting::close, "ink-close").start();
         if (isFinishing() || !converted) bridge.discard();
         super.onDestroy();
     }
@@ -638,6 +654,16 @@ public final class MainActivity extends Activity {
             });
         }
 
+        @JavascriptInterface public boolean prepareInk(String language) {
+            runOnUiThread(() -> { if (!isDestroyed()) status.setText("Preparing handwriting model…"); });
+            return handwriting.prepare(language);
+        }
+        @JavascriptInterface public String recognizeInk(String data) {
+            return handwriting.recognize(data);
+        }
+        @JavascriptInterface public void inkProgress(int page, int total) {
+            runOnUiThread(() -> { if (!isDestroyed()) status.setText("Recognizing handwriting: page " + page + " of " + total); });
+        }
         @JavascriptInterface public synchronized boolean begin() {
             if (note == null || stagedPdf != null) return false;
             try {
@@ -660,7 +686,7 @@ public final class MainActivity extends Activity {
             }
         }
 
-        @JavascriptInterface public synchronized void finish(int pages, String affected, boolean missingImages) {
+        @JavascriptInterface public synchronized void finish(int pages, String affected, boolean missingImages, String handwritingReport) {
             try {
                 if (stream == null) throw new IOException("Missing PDF.");
                 stream.close();
@@ -672,6 +698,7 @@ public final class MainActivity extends Activity {
             runOnUiThread(() -> {
                 if (isDestroyed()) return;
                 renderedStatus = pages + " pages ready to save.";
+                if (!handwritingReport.isEmpty()) renderedStatus += "\n" + handwritingReport;
                 if (!affected.isEmpty()) {
                     renderedStatus += "\nSome elements may differ or be missing on these pages: " + affected + ".";
                 }

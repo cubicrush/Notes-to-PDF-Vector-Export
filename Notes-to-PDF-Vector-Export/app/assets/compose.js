@@ -1,5 +1,5 @@
 import fontkit from './fontkit.js';
-import {PDFDocument,PDFName,PDFNumber,PDFArray,PDFRawStream,decodePDFRawStream,rgb,pushGraphicsState,popGraphicsState,rectangle,clip,endPath,StandardFonts,moveTo,lineTo,appendBezierCurve,closePath} from './pdf-lib.js';
+import {PDFDocument,PDFName,PDFNumber,PDFArray,PDFRawStream,decodePDFRawStream,rgb,pushGraphicsState,popGraphicsState,rectangle,clip,endPath,StandardFonts,moveTo,lineTo,appendBezierCurve,closePath,beginText,endText,setFontAndSize,setTextMatrix,setTextRenderingMode,showText} from './pdf-lib.js';
 import {unzipSync,zlibSync,unzlibSync} from './fflate.js';
 const N=s=>PDFName.of(s),hash=async b=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',b)),x=>x.toString(16).padStart(2,'0')).join('');
 function decode(s){return s.dict.get(N('Filter'))?.toString()==='/FlateDecode'&&!s.dict.has(N('DecodeParms'))?unzlibSync(s.contents):decodePDFRawStream(s).decode();}
@@ -103,7 +103,8 @@ export async function compose(note,rendered,info,pages,{alreadyScaled=false,font
  const media=unzipSync(note,{filter:f=>f.name.startsWith('media/')&&!/\.spi$|mediaInfo\.dat$/.test(f.name)}),manifest=info.metadata.media_manifest?.entries||[];
  function asset(id){const matches=manifest.filter(x=>x.bind_id===id);if(matches.length!==1||!media['media/'+matches[0].file_name])throw new Error(`Missing media: ${id}`);return media['media/'+matches[0].file_name];}
  const doc=await PDFDocument.load(rendered,{updateMetadata:false});doc.registerFontkit(fontkit);
- let cardFont;
+ let cardFont,inkFont,inkChars;
+ async function getInkFont(){if(!inkFont&&fontBytes){inkFont=await doc.embedFont(fontBytes,{subset:true});inkChars=new Set(inkFont.getCharacterSet());}return inkFont;}
  async function getCardFont(){
   if(!cardFont)cardFont=fontBytes?await doc.embedFont(fontBytes,{subset:false}):await doc.embedFont(StandardFonts.Helvetica);
   return cardFont;
@@ -141,7 +142,7 @@ export async function compose(note,rendered,info,pages,{alreadyScaled=false,font
  }
  let count=doc.getPageCount();const last=pages[count-1],section=body?.text_sections?.[count-1];
  const omitted=count>1&&last.layers.every(l=>l.objects===0)&&!last.background?.pdf_paper?.length&&last.template==null&&last.background?.image_id==null&&(!section||section.length_utf16===0)&&!placed.has(count-1);if(omitted)count--;
- const report={pages:count,pdfBackgrounds:[],bodyImages:[],cards:[],omittedTrailingBlank:omitted,bodyMoves,removedAnnotationCaches:[]};
+ const report={pages:count,pdfBackgrounds:[],bodyImages:[],cards:[],omittedTrailingBlank:omitted,bodyMoves,removedAnnotationCaches:[],handwritingLines:0};
  for(let i=0;i<count;i++){
   const pi=pages[i],w=pi.header.width,h=pi.header.height,papers=pi.background?.pdf_paper||[];let width=600,height=Math.floor(600*h/w),back;
   if(papers.length>1)throw new Error('Multiple PDF backgrounds are not supported yet.');
@@ -160,6 +161,22 @@ export async function compose(note,rendered,info,pages,{alreadyScaled=false,font
    const underlineWidth=nativeFont.layout(l.text).positions.reduce((n,p)=>n+p.xAdvance,0)/nativeFont.unitsPerEm*size;
    if(l.hyperlink)p.drawRectangle({x:l.x*scale,y:baseline-size/9-size/18,width:underlineWidth,height:size/18,color:rgb(0,84/255,1)});
   }else if(moved){const f=width/moved.width;p.drawPage(moved.embedded,{x:0,y:height-moved.height*f,width,height:moved.height*f});}
+  if(pi.handwriting?.length&&fontBytes){
+   const f=await getInkFont(),fontKey=p.node.newFontDictionary(f.name,f.ref);
+   for(const l of pi.handwriting){
+    try{
+     const text=Array.from(l.text.replace(/[\u0000-\u001f\u007f]/g,' ')).map(ch=>inkChars.has(ch.codePointAt(0))?ch:' ').join('').trim();
+     if(!text)continue;
+     const size=Math.max(2,(l.y1-l.y0)*scale*.85),x=l.x0*scale,y=height-l.y1*scale+size*.15;
+     const width=(l.x1-l.x0)*scale, measured=f.widthOfTextAtSize(text,size);
+     if(!(width>0&&measured>0&&y>=0&&y<=height))continue;
+     const encoded=f.encodeText(text);
+     p.pushOperators(pushGraphicsState(),beginText(),setTextRenderingMode(3),setFontAndSize(fontKey,size),
+        setTextMatrix(width/measured,0,0,1,x,y),showText(encoded),endText(),popGraphicsState());
+     report.handwritingLines++;
+    }catch{/* Leave the original visual representation untouched. */}
+   }
+  }
   const underlay=p.node.Contents().asArray().slice();p.node.set(N('Contents'),doc.context.obj([...underlay,...overlay]));if(i%20===0)console.log('Oldal',i+1);
  }
  while(doc.getPageCount()>count)doc.removePage(doc.getPageCount()-1);await doc.flush();quantizeRobotoWidths(doc);return {bytes:await doc.save(),report};
