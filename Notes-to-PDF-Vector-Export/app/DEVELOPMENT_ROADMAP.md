@@ -79,3 +79,5 @@ Thirty-fourth pass: experimental native CLI `--pdfa2b` uses Krilla 0.8.2 archiva
 Thirty-fifth pass: multi-component RXN candidates with explicit isolated two-stroke plus signs, ordered reactant and product lists and actual RXN counts. Disconnected skeletons without explicit separators remain invalid. Synthetic regression cases, no chemical-label OCR or balancing claim.
 
 Thirty-sixth pass: emulator smoke runs on development-branch pushes, not only manual dispatch. Instrumentation bundles repository synthetic fixtures, loads actual JNI library, pauses at completed page, resumes with preserved checkpoint, opens and renders generated PDF via Android PdfRenderer. APKG smoke remains in same runner. Both PASS markers required; KVM/emulator availability and runtime results still pending.
+
+Device CI fix: emulator setup installed platform-tools but adb was not on PATH. Export the SDK platform-tools path and verify adb before launching emulator. The previous failure was infrastructure, not an executed APKG/JNI test failure.
