@@ -67,3 +67,5 @@ Twenty-eighth pass: local image-occlusion flashcards from already-exported PDF p
 Twenty-ninth pass: optional zero row/column counts in borderless mode infer dimensions only if a strong gap-size ratio separates intra-cell from inter-cell spaces. Rejects ambiguous projections. Native service page progress surfaced in Activity, privacy summary expanded to durable recovery files and image cards. Two new table tests.
 
 Thirtieth pass: added a synthetic four-page parser fixture in the host Rust regression test to exercise the real two-worker path, pause after two pages, resume and compare serial/parallel page geometry and content streams. Awaiting CI result; not a mobile benchmark.
+
+Thirty-first pass: experimental legacy schema-11 APKG export of local basic cards, actual original and masked PNG media for image occlusion, stable hashed note GUIDs, escaped HTML, SQLite integrity check, private staged archive and cleanup. All exported cards are new; no scheduler state, no APKG import, and actual Anki client import compatibility is not yet verified. Pure Java field escaping/checksum tests added.
