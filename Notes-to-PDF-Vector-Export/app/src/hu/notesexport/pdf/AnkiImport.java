@@ -71,13 +71,17 @@ final class AnkiImport {
                     int count=0;
                     while(c.moveToNext()){
                         if(++count>500)throw new IOException("Import at most 500 notes");
-                        if(c.isNull(1)||!basic(models.optJSONObject(c.getString(0)))){result.skipped++;continue;}
+                        JSONObject model=models.optJSONObject(c.getString(0));
+                        if(c.isNull(1)||!basic(model)){result.skipped++;continue;}
                         String[] fields=c.getString(1).split("\u001f",-1);
                         if(fields.length!=2){result.skipped++;continue;}
-                        String q=text(fields[0]),a=text(fields[1]);
+                        String answer=fields[1];
+                        // Only remove the exact, known prefix of our own template.
+                        // Other Anki notes may legitimately repeat the question.
+                        String prefix=fields[0]+"<hr id=\"answer\">";
+                        if("Notes to PDF Basic".equals(model.optString("name"))&&answer.startsWith(prefix))answer=answer.substring(prefix.length());
+                        String q=text(fields[0]),a=text(answer);
                         if(q==null||a==null||q.length()<2||q.length()>300||a.isEmpty()||a.length()>500){result.skipped++;continue;}
-                        // This application's own export repeats the question above the answer separator.
-                        if(a.startsWith(q+"\n"))a=a.substring(q.length()).trim();
                         if(a.isEmpty()){result.skipped++;continue;}
                         if(result.cards.length()>=100)throw new IOException("Import at most 100 compatible cards at once");
                         result.cards.put(new JSONObject().put("front",q).put("back",a).put("page",0));

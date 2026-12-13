@@ -63,6 +63,13 @@ public final class PackageSmokeRunner extends Instrumentation {
                     }
                 }
             }
+            try(InputStream in=new FileInputStream(apkg)){
+                AnkiImport.Result imported=AnkiImport.read(ctx,in);
+                require(imported.cards.length()==1&&imported.skipped==1,"text import and media exclusion");
+                JSONObject card=imported.cards.getJSONObject(0);
+                require("Q < &".equals(card.getString("front")),"text HTML entities decoded");
+                require(card.getString("back").startsWith("A\nB"),"answer text preserved");
+            }
         }finally{apkg.delete();dbFile.delete();if(image!=null)image.delete();}
     }
     private void runNativeSmoke()throws Exception{
@@ -88,7 +95,7 @@ public final class PackageSmokeRunner extends Instrumentation {
                 android.graphics.pdf.PdfRenderer renderer=new android.graphics.pdf.PdfRenderer(fd)){
                 require(renderer.getPageCount()==1,"Android opens generated PDF");
                 try(android.graphics.pdf.PdfRenderer.Page page=renderer.openPage(0)){
-                    require(page.getWidth()>0&&page.getHeight()>0,"valid dimensions");
+                    require(Math.abs(page.getWidth()-600)<=1&&page.getHeight()>0,"Samsung-style page dimensions");
                     Bitmap image=Bitmap.createBitmap(128,128,Bitmap.Config.ARGB_8888);
                     try{image.eraseColor(Color.WHITE);page.render(image,null,null,android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);}
                     finally{image.recycle();}
