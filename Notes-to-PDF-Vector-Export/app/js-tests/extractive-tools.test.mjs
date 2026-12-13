@@ -19,6 +19,8 @@ test('source answer must be a verbatim substring with evidence',async()=>{
 test('tokenizer compatibility normalization restores original superscript and spaces',()=>{
  assert.equal(originalSourceSpan('The volume is 0.25\u00a0m³.','0.25 m3'),'0.25\u00a0m³');
  assert.equal(originalSourceSpan('The volume is 0.25 m³.','0.35 m3'),null);
- assert.equal(originalSourceSpan('The pressure is −150 bar.','150 bar'),'150 bar');
- assert.equal(originalSourceSpan('Text: m³ or m3.','m3'),'m3');
+ assert.equal(originalSourceSpan('The pressure is −150 bar.','150 bar'),null);
+ assert.equal(originalSourceSpan('The pressure is −150 bar.','−150 bar'),'−150 bar');
+ assert.equal(originalSourceSpan('Volume is 0.25 m³.','0.25 m'),null);
+ assert.equal(originalSourceSpan('Text: m³ or m3.','m3'),null);
 });

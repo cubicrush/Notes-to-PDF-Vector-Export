@@ -33,9 +33,16 @@ export async function answerFromSources(query,results,qa){
 export function originalSourceSpan(source,decoded){
  if(typeof source!=='string'||typeof decoded!=='string'||!decoded.trim()||source.length>420||decoded.length>300)return null;
  decoded=decoded.trim();
- if(source.includes(decoded))return decoded;
  const normalize=s=>s.normalize('NFKC').replace(/\s+/g,' ').trim();
  const target=normalize(decoded),hits=new Set();
+ const boundary=(a,b)=>{
+  const left=source[a-1]||'',right=source[b]||'',first=source[a],last=source[b-1];
+  if(/\p{N}/u.test(first)&&/[+\-−.,\p{N}]/u.test(left))return false;
+  if(/[\p{L}\p{N}]/u.test(first)&&/[\p{L}\p{N}]/u.test(left))return false;
+  if(/[\p{L}\p{N}]/u.test(last)&&/[\p{L}\p{N}]/u.test(right))return false;
+  if(/\p{N}/u.test(last)&&/[.,]/.test(right)&&/\p{N}/u.test(source[b+1]||''))return false;
+  return true;
+ };
  if(!target)return null;
  // Bounded 420-character source; compare only spans near the target length.
  for(let a=0;a<source.length;a++){
@@ -43,7 +50,7 @@ export function originalSourceSpan(source,decoded){
   for(let b=a+1;b<=Math.min(source.length,a+target.length+24);b++){
    if(/\s/.test(source[b-1]))continue;
    const candidate=source.slice(a,b);
-   if(normalize(candidate)===target)hits.add(candidate);
+   if(boundary(a,b)&&normalize(candidate)===target)hits.add(candidate);
   }
  }
  return hits.size===1?[...hits][0]:null;

@@ -7,9 +7,9 @@ const [root,report]=process.argv.slice(2);
 env.allowRemoteModels=false;env.allowLocalModels=true;env.localModelPath=resolve(root)+'/';
 const start=performance.now(),qa=await createSourceQA({pipeline,device:'cpu'});
 const examples=[
- {question:'What is the measured activation energy?',expected:/60\s*kJ/i,text:'The measured apparent activation energy was 60 kJ/mol.'},
- {question:'What is the reactor volume?',expected:/0[.,]25\s*m/i,text:'The maximum reactor volume is 0.25 m³.'},
- {question:'Mennyi a nyomás?',expected:/150\s*bar/i,text:'A reaktor nyomása 150 bar.'},
+ {question:'What is the measured activation energy?',expected:/^60\s*kJ\s*\/\s*mol$/i,text:'The measured apparent activation energy was 60 kJ/mol.'},
+ {question:'What is the reactor volume?',expected:/^0[.,]25\s*m³$/i,text:'The maximum reactor volume is 0.25 m³.'},
+ {question:'Mennyi a nyomás?',expected:/^150\s*bar$/i,text:'A reaktor nyomása 150 bar.'},
  {question:'What is the catalyst?',expected:null,text:'The reactor temperature is 350 degrees Celsius.'}
 ],results=[];
 try{
