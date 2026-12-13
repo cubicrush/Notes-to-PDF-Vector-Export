@@ -17,11 +17,36 @@ fn fingerprint(input:&Path,indices:&[usize])->Result<String,String>{
     loop{let n=file.read(&mut buf).map_err(err)?;if n==0{break;}
         for b in &buf[..n]{hash^=*b as u64;hash=hash.wrapping_mul(0x100000001b3);}
     }
-    Ok(format!("checkpoint-v1:{hash:016x}:{indices:?}"))
+    Ok(format!("checkpoint-v2:{hash:016x}:{indices:?}"))
 }
 fn valid_page(path:&Path)->bool{
     fs::metadata(path).is_ok_and(|m|m.len()>8&&m.len()<=LIMIT)&&
         Document::load(path).is_ok_and(|d|d.get_pages().len()==1)
+}
+// Match the existing WebView native fallback's physical page size. These
+// are generated one-page PDFs, never arbitrary imported PDFs. Wrap rather
+// than rasterize the content, preserving the original drawing operators.
+fn samsung_geometry(bytes:&[u8])->Result<Vec<u8>,String>{
+    let mut doc=Document::load_mem(bytes).map_err(err)?;
+    let pages=doc.get_pages();
+    if pages.len()!=1{return Err("Expected one generated page".into());}
+    let id=pages[&1];
+    let bounds=doc.get_dictionary(id).and_then(|d|d.get(b"MediaBox")).and_then(Object::as_array).map_err(err)?;
+    if bounds.len()!=4{return Err("Invalid media box".into());}
+    let x=bounds[0].as_float().map_err(err)?;let y=bounds[1].as_float().map_err(err)?;
+    let w=bounds[2].as_float().map_err(err)?;let h=bounds[3].as_float().map_err(err)?;
+    if x!=0.0||y!=0.0||!w.is_finite()||!h.is_finite()||w<=0.0||h<=0.0{return Err("Unsupported generated page geometry".into());}
+    if doc.get_dictionary(id).map_err(err)?.has(b"Annots"){return Err("Cannot safely transform annotated page".into());}
+    let scale=(600.0/w).min(14400.0/h);let width=w*scale;let height=(h*scale).floor().max(1.0);let dy=height-h*scale;
+    let original=doc.get_page_content(id).map_err(err)?;
+    let mut content=format!("q\n{scale:.9} 0 0 {scale:.9} 0 {dy:.9} cm\n").into_bytes();
+    content.extend_from_slice(&original);content.extend_from_slice(b"\nQ\n");
+    let stream=doc.add_object(lopdf::Stream::new(lopdf::Dictionary::new(),content));
+    let rect=Object::Array(vec![0.into(),0.into(),width.into(),height.into()]);
+    let page=doc.get_object_mut(id).and_then(Object::as_dict_mut).map_err(err)?;
+    page.set("Contents",stream);page.set("MediaBox",rect.clone());page.set("CropBox",rect);
+    doc.prune_objects();doc.compress();
+    let mut out=Vec::new();doc.save_to(&mut out).map_err(err)?;Ok(out)
 }
 // Only byte-identical leaf streams with no indirect dictionary references
 // qualify. Do not deduplicate page dictionaries, annotations or content streams.
@@ -137,7 +162,7 @@ pub fn convert_checkpointed_workers(input:&Path,output:&Path,selection:&str,dir:
             for (index,path) in rx{
                 let result=match &init{
                     Ok((doc,layout))=>sdocx::render_layout_pages_pdf_detailed_with_cache(doc,layout,&[index],&sdocx::RenderOptions::default(),&options,&fonts,&mut cache)
-                        .map_err(err).and_then(|r|if r.bytes.len() as u64<=LIMIT{atomic_write(&path,&r.bytes)}else{Err("Page too large".into())}),
+                        .map_err(err).and_then(|r|if r.bytes.len() as u64<=LIMIT{samsung_geometry(&r.bytes).and_then(|b|if b.len() as u64<=LIMIT{atomic_write(&path,&b)}else{Err("Page too large".into())})}else{Err("Page too large".into())}),
                     Err(e)=>Err(e.clone())
                 };
                 if answers.send(result).is_err(){break;}
@@ -153,7 +178,9 @@ pub fn convert_checkpointed_workers(input:&Path,output:&Path,selection:&str,dir:
                 if !valid_page(&paths[i]){
                     let rendered=sdocx::render_layout_pages_pdf_detailed_with_cache(&doc,&layout,&[indices[i]],&sdocx::RenderOptions::default(),&options,&fonts,&mut cache).map_err(err)?;
                     if rendered.bytes.len() as u64>LIMIT-size{return Err("Checkpoint size limit".into());}
-                    atomic_write(&paths[i],&rendered.bytes)?;
+                    let normalized=samsung_geometry(&rendered.bytes)?;
+                    if normalized.len() as u64>LIMIT-size{return Err("Checkpoint size limit".into());}
+                    atomic_write(&paths[i],&normalized)?;
                 }
                 if second{results.recv().map_err(err)??;}
                 let end=if pair{i+2}else{i+1};
@@ -176,6 +203,19 @@ pub fn convert_checkpointed_workers(input:&Path,output:&Path,selection:&str,dir:
 #[cfg(test)]
 mod tests{
     use super::*;
+    #[test]fn samsung_geometry_preserves_vectors_and_page_aspect(){
+        let source=sdocx::RenderedPage::new(0,400,201,r#"<svg xmlns="http://www.w3.org/2000/svg" width="400" height="201"><path d="M5 5 L100 50" stroke="red"/></svg>"#.into());
+        let raw=sdocx::render_svg_pages_pdf(&[source],&sdocx::PdfOptions::default()).unwrap();
+        let normalized=samsung_geometry(&raw).unwrap();
+        let pdf=Document::load_mem(&normalized).unwrap();let id=pdf.get_pages()[&1];
+        let bounds=pdf.get_dictionary(id).unwrap().get(b"MediaBox").unwrap().as_array().unwrap();
+        assert!((bounds[2].as_float().unwrap()-600.0).abs()<0.01);
+        assert_eq!(bounds[3].as_float().unwrap(),301.0);
+        let operations=lopdf::content::Content::decode(&pdf.get_page_content(id).unwrap()).unwrap().operations;
+        assert!(operations.iter().any(|op|op.operator=="cm"));
+        assert!(operations.iter().any(|op|op.operator=="S"));
+        assert!(!pdf.objects.values().any(|o|o.as_stream().is_ok_and(|s|s.dict.get(b"Subtype").is_ok_and(|v|v.as_name().is_ok_and(|n|n==b"Image")))));
+    }
     #[test]fn exact_leaf_stream_deduplication_preserves_references(){
         use lopdf::Stream;
         let mut d=Document::with_version("1.7");

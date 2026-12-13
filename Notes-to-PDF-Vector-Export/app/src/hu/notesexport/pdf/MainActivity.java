@@ -197,8 +197,8 @@ public final class MainActivity extends Activity {
             if(!NativeRenderer.available())return;
             if(nativeMode){nativeMode=false;nativeButton.setText(tr("Experimental native Rust: Off","Kísérleti natív Rust: Ki"));return;}
             new AlertDialog.Builder(this).setTitle(tr("Experimental native rendering","Kísérleti natív renderelés"))
-                .setMessage(tr("Uses the direct Rust renderer without WebView composition repairs. Page geometry, fonts and complex objects may differ. Handwriting text layers and bookmarks use the existing engine instead. Original file unchanged.",
-                    "Közvetlen Rust-renderelés a WebView kompozíciós javításai nélkül. Az oldalméret, betűk és összetett objektumok eltérhetnek. Kézírásréteg és könyvjelzők esetén a meglévő motor működik. Az eredeti fájl változatlan."))
+                .setMessage(tr("Uses the direct Rust renderer without WebView composition repairs. Uses Samsung-style page sizing; fonts and complex objects may still differ. Handwriting text layers and bookmarks use the existing engine instead. Original file unchanged.",
+                    "Közvetlen Rust-renderelés a WebView kompozíciós javításai nélkül. Samsung-stílusú oldalméretet használ; a betűk és összetett objektumok továbbra is eltérhetnek. Kézírásréteg és könyvjelzők esetén a meglévő motor működik. Az eredeti fájl változatlan."))
                 .setNegativeButton(android.R.string.cancel,null).setPositiveButton("OK",(d,w)->{
                     nativeMode=true;nativeButton.setText(tr("Experimental native Rust: On","Kísérleti natív Rust: Be"));
                 }).show();
