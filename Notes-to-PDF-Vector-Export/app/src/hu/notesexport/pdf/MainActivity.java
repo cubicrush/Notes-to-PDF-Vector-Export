@@ -313,6 +313,7 @@ public final class MainActivity extends Activity {
                         case "/Roboto-Regular.ttf": return asset("Roboto-Regular.ttf", "font/ttf", null);
                         case "/fflate.js": return asset("fflate.js", "text/javascript", "utf-8");
                         case "/engine.js": return asset("engine.js", "text/javascript", "utf-8");
+                        case "/math-ink.js": return asset("math-ink.js", "text/javascript", "utf-8");
                         case "/table-tools.js": return asset("table-tools.js", "text/javascript", "utf-8");
                         case "/source-exports.js": return asset("source-exports.js", "text/javascript", "utf-8");
                         case "/science-tools.js": return asset("science-tools.js", "text/javascript", "utf-8");
@@ -616,7 +617,7 @@ public final class MainActivity extends Activity {
     private void chooseAnalysis(){
         if(!ready||busy||note==null||!vectorUnlocked)return;
         new AlertDialog.Builder(this).setTitle(tr("Experimental drawing tools","Kísérleti rajzfeldolgozás"))
-            .setItems(new String[]{tr("Calibrated chart → CSV","Kalibrált diagram → CSV"),tr("Unlabeled carbon skeleton → MOL","Jelöletlen szénváz → MOL"),tr("Stored formulas → LaTeX","Tárolt képletek → LaTeX"),tr("Source page → SVG","Forrásoldal → SVG"),tr("Calibrated handwritten table → Excel","Kalibrált kézírásos táblázat → Excel")},(d,w)->analysisParameters(new String[]{"csv","mol","tex","svg","xlsx"}[w])).show();
+            .setItems(new String[]{tr("Calibrated chart → CSV","Kalibrált diagram → CSV"),tr("Unlabeled carbon skeleton → MOL","Jelöletlen szénváz → MOL"),tr("Stored formulas → LaTeX","Tárolt képletek → LaTeX"),tr("Source page → SVG","Forrásoldal → SVG"),tr("Calibrated handwritten table → Excel","Kalibrált kézírásos táblázat → Excel"),tr("Handwritten formula → LaTeX (experimental)","Kézzel írt képlet → LaTeX (kísérleti)")},(d,w)->analysisParameters(new String[]{"csv","mol","tex","svg","xlsx","texink"}[w])).show();
     }
     private void analysisParameters(String kind){
         LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);form.setPadding(dp(20),dp(8),dp(20),dp(8));
@@ -646,6 +647,8 @@ public final class MainActivity extends Activity {
         }
         String warning=kind.equals("csv")?tr("Use an isolated chart. Automatic calibration requires straight axes meeting at the lower-left. Logarithmic limits must be positive. Verify candidate curves.","Különálló diagramot használj. Automatikus kalibrációhoz egyenes, bal alul találkozó tengelyek szükségesek. Logaritmikus határok pozitívak legyenek. Ellenőrizd a jelölt görbéket."):
             tr("Use an isolated unlabeled carbon skeleton. Parallel-bond detection is optional and experimental; atom labels, charges and stereochemistry are not recognized. Verify every bond.","Különálló, jelöletlen szénvázat használj. A párhuzamos többszörös kötések felismerése opcionális és kísérleti; atomjelölés, töltés és sztereokémia nem felismerhető. Ellenőrizd minden kötést.");
+        if(kind.equals("texink")){bounds.setText("0,0,100,100");add(form,text(tr("Formula bounds (%): left, top, right, bottom","Képlet határai (%): bal, felső, jobb, alsó"),14,INK,false),4);add(form,bounds,0);}
+        if(kind.equals("texink"))warning=tr("Select one complete formula. English handwriting model may download on first use. Fractions and simple indices are experimental; verify every symbol. No arbitrary equation recognition yet.","Egy teljes képletet jelölj ki. Az angol kézírásmodell első használatkor letöltődhet. A törtek és egyszerű indexek felismerése kísérleti; ellenőrizz minden jelet. Általános képletfelismerés még nincs.");
         if(kind.equals("xlsx"))warning=tr("Equal or unequal rectangular cells. Auto detection requires a tightly selected ruled table; ambiguous broken borders are rejected. Select handwriting language first. Review results.","Egyforma vagy eltérő méretű téglalap alakú cellák. Automatikus felismeréshez szorosan körülhatárolt, vonalazott táblázat szükséges; a bizonytalan határokat elutasítja. Válaszd ki előre a kézírás nyelvét. Ellenőrizd az eredményt.");
         if(kind.equals("tex"))warning=tr("Exports existing Samsung Formula LaTeX metadata, not arbitrary handwriting OCR.","A Samsung Formula objektumok meglévő LaTeX-adatait exportálja, nem általános képlet-OCR.");
         if(kind.equals("svg"))warning=tr("Native vector page output. Some PDF-specific corrections are not applied.","Natív vektoros oldalkimenet. Bizonyos PDF-specifikus korrekciók nem érvényesülnek.");
@@ -669,6 +672,10 @@ public final class MainActivity extends Activity {
                     }
                 }
                 if(kind.equals("mol"))cal.put("multipleBonds",multiple.isChecked());
+                if(kind.equals("texink")){
+                    String[] bb=bounds.getText().toString().split(",");if(bb.length!=4)throw new IllegalArgumentException();
+                    org.json.JSONArray border=new org.json.JSONArray();for(String s:bb){double n=Double.parseDouble(s.trim());if(!Double.isFinite(n)||n<0||n>100)throw new IllegalArgumentException();border.put(n);}cal.put("bounds",border);
+                }
                 if(kind.equals("xlsx")){
                     if(handwritingLanguage.isEmpty()){page.setError(tr("Enable handwriting recognition first.","Először engedélyezd a kézírás-felismerést."));return;}
                     String[] rc=grid.getText().toString().split(","),bb=bounds.getText().toString().split(",");
@@ -703,6 +710,11 @@ public final class MainActivity extends Activity {
             review.setNeutralButton(tr("Edit atoms","Atomok szerkesztése"),(d,w)->editAtomLabels(content));
         }else {
             review.setMessage(kind.equals("xlsx")?summary:summary+"\n\n"+content.substring(0,Math.min(1800,content.length())));
+            if(kind.equals("tex"))review.setNeutralButton(tr("Edit LaTeX","LaTeX szerkesztése"),(d,w)->{
+                android.widget.EditText field=new android.widget.EditText(this);field.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE);field.setText(content);
+                new AlertDialog.Builder(this).setTitle(tr("Correct LaTeX candidate","LaTeX-jelölt javítása")).setView(field).setNegativeButton(android.R.string.cancel,(x,y)->showAnalysis("tex",content,summary))
+                    .setPositiveButton("OK",(x,y)->{String edited=field.getText().toString();if(edited.length()<=300000)showAnalysis("tex",edited,tr("Manually edited LaTeX; raw text only.","Kézzel javított LaTeX; nyers szöveg."));}).show();
+            });
             if(kind.equals("csv"))review.setNeutralButton(tr("Analyze data","Adatok kiértékelése"),(d,w)->{
                 busy=true;updateButtons();engine.evaluateJavascript("globalThis.analyzePlotData("+org.json.JSONObject.quote(content)+")",null);
             });

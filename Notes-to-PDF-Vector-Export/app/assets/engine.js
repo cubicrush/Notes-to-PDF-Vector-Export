@@ -7,6 +7,7 @@ import { digitizePlot, skeletalMol, relabelMol } from './ink-analysis.js';
 import { analyzePlotCsv, studyNotes } from './science-tools.js';
 import { extractStoredLatex, exportSourceSvg } from './source-exports.js';
 import { recognizeGrid, spreadsheetBytes } from './table-tools.js';
+import { recognizeMath } from './math-ink.js';
 
 const diagnosticFields = [
     'text_diagnostics', 'object_diagnostics', 'geometry_diagnostics',
@@ -149,6 +150,10 @@ export async function start(bridge) {
             let result;
             if(kind==='tex')result=extractStoredLatex(request,page-1);
             else if(kind==='svg')result=exportSourceSvg(request,page-1);
+            else if(kind==='texink'){
+                if(!bridge.prepareInk('en-US'))throw Error('English handwriting model unavailable.');
+                result=await recognizeMath(request({kind:'replay',page:page-1}),calibration.bounds,(strokes,w,h)=>bridge.recognizeInk(JSON.stringify(strokes),w,h));
+            }
             else if(kind==='xlsx'){
                 if(!calibration.language||!bridge.prepareInk(calibration.language))throw Error('Handwriting model unavailable.');
                 const grid=await recognizeGrid(request({kind:'replay',page:page-1}),calibration,(strokes,w,h)=>bridge.recognizeInk(JSON.stringify(strokes),w,h),()=>false,(done,total)=>onProgress('Recognizing table cells',done,total));
@@ -161,8 +166,8 @@ export async function start(bridge) {
                 const replay=request({kind:'replay',page:page-1});
                 result=kind==='csv'?digitizePlot(replay,calibration):skeletalMol(replay,{multipleBonds:calibration?.multipleBonds===true});
             }
-            bridge.analysisResult(kind,result.content,result.summary);
-        }catch(error){bridge.analysisResult(kind,'',String(error));}
+            bridge.analysisResult(kind==='texink'?'tex':kind,result.content,result.summary);
+        }catch(error){bridge.analysisResult(kind==='texink'?'tex':kind,'',String(error));}
         finally{session?.free();}
     };
     globalThis.relabelCandidate=(content,labels)=>{
