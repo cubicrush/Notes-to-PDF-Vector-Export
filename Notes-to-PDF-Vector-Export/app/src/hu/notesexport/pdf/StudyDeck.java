@@ -41,10 +41,15 @@ final class StudyDeck {
             if(due<=now&&(next==null||due<next.optLong("due",0)))next=c;
         }return next;
     }
-    static void rate(Context ctx,String id,boolean known,long now)throws JSONException{
+    static void rate(Context ctx,String id,int grade,long now)throws JSONException{
+        boolean known=grade>1;
         JSONArray all=read(ctx);for(int i=0;i<all.length();i++){
             JSONObject c=all.getJSONObject(i);if(!id.equals(c.optString("id")))continue;
-            int box=c.optInt("box",0);c.put("reviews",Math.min(1000000,c.optInt("reviews",0)+1));if(known)c.put("correct",Math.min(1000000,c.optInt("correct",0)+1));c.put("due",StudySchedule.nextDue(now,box,known));c.put("box",StudySchedule.nextBox(box,known));save(ctx,all);return;
+            int box=c.optInt("box",0);c.put("reviews",Math.min(1000000,c.optInt("reviews",0)+1));if(known)c.put("correct",Math.min(1000000,c.optInt("correct",0)+1));
+            long last=c.optLong("lastReview",0);
+            FsrsMemory mem=FsrsMemory.update(c.optDouble("stability",0),c.optDouble("difficulty",0),last<=0?0:Math.max(0,(now-last)/(double)FsrsMemory.DAY),grade);
+            c.put("stability",mem.stability).put("difficulty",mem.difficulty).put("lastReview",now).put("due",now+mem.interval);
+            c.put("box",mem.stability>=30?5:Math.min(4,StudySchedule.nextBox(box,known)));save(ctx,all);return;
         }throw new JSONException("Card not found");
     }
     static void edit(Context ctx,String id,String front,String back,String subject)throws JSONException{
@@ -52,7 +57,7 @@ final class StudyDeck {
         JSONArray all=read(ctx);if(!valid(front,back)||duplicate(all,front,back,id))throw new JSONException("Invalid card");
         if(id==null){all.put(card(front,back,"").put("subject",subject));save(ctx,all);return;}
         for(int i=0;i<all.length();i++){JSONObject c=all.getJSONObject(i);if(!id.equals(c.optString("id")))continue;
-            if(!front.equals(c.optString("front"))||!back.equals(c.optString("back"))){c.put("box",0);c.put("due",0L);c.put("reviews",0);c.put("correct",0);}
+            if(!front.equals(c.optString("front"))||!back.equals(c.optString("back"))){c.put("box",0);c.put("due",0L);c.put("reviews",0);c.put("correct",0);c.remove("stability");c.remove("difficulty");c.remove("lastReview");}
             c.put("front",front);c.put("back",back);c.put("subject",subject);save(ctx,all);return;
         }throw new JSONException("Card not found");
     }

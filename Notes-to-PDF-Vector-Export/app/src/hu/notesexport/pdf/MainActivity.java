@@ -872,15 +872,14 @@ public final class MainActivity extends Activity {
                 .setPositiveButton("OK",null).show();return;}
             new AlertDialog.Builder(this).setTitle(card.getString("front")).setMessage(card.optString("source"))
                 .setNegativeButton(android.R.string.cancel,null).setPositiveButton(tr("Reveal answer","Válasz megjelenítése"),(d,w)->{
-                    new AlertDialog.Builder(this).setTitle(card.optString("front")).setMessage(card.optString("back")+"\n\n"+card.optString("source"))
-                        .setNegativeButton(tr("Again","Újra"),(x,y)->rateCard(card,false))
-                        .setNeutralButton(tr("Stop","Befejezés"),null)
-                        .setPositiveButton(tr("Know it","Tudom"),(x,y)->rateCard(card,true)).show();
+                    new AlertDialog.Builder(this).setTitle(card.optString("front")+"\n"+card.optString("back"))
+                        .setItems(new String[]{tr("Again · 10 min","Újra · 10 perc"),tr("Hard","Nehéz"),tr("Good","Jó"),tr("Easy","Könnyű")},(x,y)->rateCard(card,y+1))
+                        .setNegativeButton(tr("Stop","Befejezés"),null).show();
                 }).show();
         }catch(Exception ex){status.setText(tr("Could not load local cards.","A helyi kártyák nem tölthetők be."));}
     }
-    private void rateCard(org.json.JSONObject card,boolean known){
-        try{StudyDeck.rate(this,card.getString("id"),known,System.currentTimeMillis());reviewNextCard();}
+    private void rateCard(org.json.JSONObject card,int grade){
+        try{StudyDeck.rate(this,card.getString("id"),grade,System.currentTimeMillis());reviewNextCard();}
         catch(Exception ex){status.setText(tr("Could not save review.","Az ismétlés nem menthető."));}
     }
     private void browseCards(){
