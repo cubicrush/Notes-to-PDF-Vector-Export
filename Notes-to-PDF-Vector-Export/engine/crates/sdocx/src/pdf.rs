@@ -137,6 +137,8 @@ impl PdfPageDiagnostics {
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum PdfError {
+    #[error("Export cancelled.")]
+    Cancelled,
     #[error("cannot export a PDF with no visible pages")]
     EmptyDocument,
     #[error("PDF DPI must be finite and greater than zero")]
@@ -248,6 +250,26 @@ pub fn render_layout_pages_pdf_detailed_with_cache_and_progress(
     cache: &mut DocumentTextCache,
     observer: &mut dyn FnMut(Progress),
 ) -> Result<PdfOutput, PdfError> {
+    render_layout_pages_pdf_cancellable(
+        document, layout, page_indices, render_options, pdf_options, fonts, cache, observer,
+        &|| false,
+    )
+}
+
+/// Check cancellation at safe page boundaries. Dropping the unfinished PDF keeps
+/// partial files from reaching callers and leaves the document cache reusable.
+#[allow(clippy::too_many_arguments)]
+pub fn render_layout_pages_pdf_cancellable(
+    document: &Document,
+    layout: &LayoutDocument,
+    page_indices: &[usize],
+    render_options: &RenderOptions,
+    pdf_options: &PdfOptions,
+    fonts: &crate::fonts::FontBook,
+    cache: &mut DocumentTextCache,
+    observer: &mut dyn FnMut(Progress),
+    cancelled: &dyn Fn() -> bool,
+) -> Result<PdfOutput, PdfError> {
     let mut pdf_options = pdf_options.clone();
     pdf_options.font_database = fonts.database();
     let selected_pages = page_indices
@@ -282,6 +304,7 @@ pub fn render_layout_pages_pdf_detailed_with_cache_and_progress(
         },
         &pdf_options,
         observer,
+        cancelled,
     )?;
     Ok(PdfOutput { bytes, pages })
 }
@@ -333,7 +356,9 @@ fn render_pages_pdf<'a>(
     pages: impl IntoIterator<Item = PdfPage<'a>>,
     options: &PdfOptions,
 ) -> Result<Vec<u8>, PdfError> {
-    render_pages_pdf_with_progress(pages, |page, _| PageSource::Borrowed(page), options, &mut |_| {})
+    render_pages_pdf_with_progress(
+        pages, |page, _| PageSource::Borrowed(page), options, &mut |_| {}, &|| false,
+    )
 }
 
 fn render_pages_pdf_with_progress<'a, T>(
@@ -341,6 +366,7 @@ fn render_pages_pdf_with_progress<'a, T>(
     mut prepare: impl FnMut(T, &mut dyn FnMut(Progress)) -> PageSource<'a>,
     options: &PdfOptions,
     observer: &mut dyn FnMut(Progress),
+    cancelled: &dyn Fn() -> bool,
 ) -> Result<Vec<u8>, PdfError> {
     if !options.dpi.is_finite() || options.dpi <= 0.0 {
         return Err(PdfError::InvalidDpi);
@@ -370,7 +396,13 @@ fn render_pages_pdf_with_progress<'a, T>(
     let total = (upper == Some(lower)).then_some(lower);
     observer(Progress::new(ProgressStage::WritingPdf, 0, total));
     for (page_index, item) in pages.enumerate() {
+        if cancelled() {
+            return Err(PdfError::Cancelled);
+        }
         let input = prepare(item, observer);
+        if cancelled() {
+            return Err(PdfError::Cancelled);
+        }
         let source = match &input {
             PageSource::Borrowed(page) => *page,
             PageSource::Scene(scene) => PdfPage {
@@ -505,6 +537,9 @@ fn render_pages_pdf_with_progress<'a, T>(
         pdf.set_tag_tree(tags);
     }
     observer(Progress::pending(ProgressStage::Finalizing));
+    if cancelled() {
+        return Err(PdfError::Cancelled);
+    }
     pdf.finish()
         .map_err(|error| PdfError::Conversion(error.to_string()))
 }

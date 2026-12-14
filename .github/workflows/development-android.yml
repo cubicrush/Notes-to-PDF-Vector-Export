@@ -102,7 +102,7 @@ jobs:
           name: rust-wasm-browser-engine
           path: Notes-to-PDF-Vector-Export/app/assets
       - name: Install PDF renderer
-        run: sudo apt-get update && sudo apt-get install -y poppler-utils
+        run: sudo apt-get update -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- -o Acquire::Retries=3 && sudo apt-get install -y -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- -o Acquire::Retries=3 poppler-utils
       - name: Compare reference pixels and resource use
         run: node app/tools/renderer-parity.mjs parity-native/fixture.pdf engine/crates/sdocx/tests/fixtures/native_body_table.sdocx parity-report
       - uses: actions/upload-artifact@v4
@@ -130,8 +130,8 @@ jobs:
       - name: Install PDF regression-test tools
         run: |
           if ! command -v pdftotext >/dev/null || ! command -v pdftoppm >/dev/null; then
-            sudo apt-get update
-            sudo apt-get install -y poppler-utils
+            sudo apt-get update -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- -o Acquire::Retries=3
+            sudo apt-get install -y -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- -o Acquire::Retries=3 poppler-utils
           fi
       - name: JavaScript unit tests
         run: node --test app/js-tests/*.test.mjs
@@ -166,8 +166,8 @@ jobs:
       - name: Install PDF regression-test tools
         run: |
           if ! command -v pdftotext >/dev/null || ! command -v pdftoppm >/dev/null; then
-            sudo apt-get update
-            sudo apt-get install -y poppler-utils
+            sudo apt-get update -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- -o Acquire::Retries=3
+            sudo apt-get install -y -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- -o Acquire::Retries=3 poppler-utils
           fi
       - uses: gradle/actions/setup-gradle@v4
       - uses: actions/download-artifact@v4

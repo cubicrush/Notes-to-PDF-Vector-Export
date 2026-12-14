@@ -628,3 +628,33 @@ fn native_png_jpeg_and_webp_keep_images_and_vector_backgrounds() {
         );
     }
 }
+
+#[test]
+fn cancelled_export_stops_before_next_page_and_allows_retry() {
+    use sdocx::{DocumentTextCache, ProgressStage, pdf::render_layout_pages_pdf_cancellable};
+    use std::cell::Cell;
+    let document = selected_document();
+    let layout = sdocx::layout_document(&document);
+    let fonts = sdocx::fonts::FontBook::default();
+    let mut cache = DocumentTextCache::default();
+    for stop_at in [0, 1, 3] {
+        let written = Cell::new(0);
+        let mut prepared = Vec::new();
+        let result = render_layout_pages_pdf_cancellable(
+            &document, &layout, &[2, 0, 1], &Default::default(), &PdfOptions::default(),
+            &fonts, &mut cache, &mut |p| match p.stage {
+                ProgressStage::WritingPdf => written.set(p.completed),
+                ProgressStage::Pages => prepared.push(p.completed),
+                _ => {}
+            },
+            &|| written.get() >= stop_at,
+        );
+        assert!(matches!(result, Err(PdfError::Cancelled)));
+        assert_eq!(prepared.len(), stop_at);
+    }
+    let retry = render_layout_pages_pdf_cancellable(
+        &document, &layout, &[2, 0, 1], &Default::default(), &PdfOptions::default(),
+        &fonts, &mut cache, &mut |_| {}, &|| false,
+    ).unwrap();
+    assert_eq!(lopdf::Document::load_mem(&retry.bytes).unwrap().get_pages().len(), 3);
+}

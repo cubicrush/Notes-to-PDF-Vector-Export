@@ -6,7 +6,7 @@ Implemented first pass:
 - Existing PDF merge in system picker order with confirmation, up to 30 sources; vector page copying, not note ad bypass. Encrypted PDFs unsupported; complex annotations/forms may not survive copying.
 - Native page-by-page PDF preview; page bookmarks for vector output/merge, not raster output. Generic page labels, not semantic heading recognition.
 - Recognized handwriting as TXT, Markdown and minimal DOCX; not typeset formula recovery. Explicit opt-in local text index, up to 100 entries and 2M characters total; clear via search dialog.
-- Cooperative cancel and phase-level estimated remaining time; synchronous WASM render cannot be interrupted mid-call. Not a foreground service.
+- Standard exports support cooperative cancellation between page rendering and PDF writing. The UI estimates time remaining from completed pages.
 - English/Hungarian primary controls; remaining dialogs need translation.
 Pending: continuous note fixtures and segmentation, foreground-service lifecycle, semantic TOC, more pen/object parity, chemical and diagram recognition. No claim of completion for these.
 
@@ -120,4 +120,19 @@ Next stability pass: volatile bounded semantic passage-embedding cache, exact co
 
 Expanded independent challenge: actual MiniLM retrieval 7/7, extractive QA 8/8; formula challenge raw 4/6, remaining two using plain text boxes around correct characters. Add explicit conservative typography cleanup to the app's editable math candidate (raw output shown in summary), only on isolated equations with simple algebraic text groups. Preserve original raw exact/structural metrics, report separate editableStructural metric and gate the additional challenge on the actual exported candidate. Existing raw baseline and simulated-ink holdout gates unchanged. Prose, units-only groups, nested macros and ambiguous scripts remain unchanged. Two new targeted tests.
 
-Device model gate: instrumentation launches the real MainActivity and its same-origin WebView, exercises five navigation tabs, and invokes the packaged model module on synthetic local source data (formula fraction, Hungarian semantic query, verbatim QA). Model APK and instrumentation APK are built together for matching debug signatures. Separate 4 GiB emulator runs with Wi-Fi/data disabled and publishes logs; new model APKs require actual Android WebView inference success before upload. This tests browser/WASM integration, not real-device throughput or broad accuracy. Results pending.
+Device model gate: instrumentation launches the real MainActivity and its same-origin WebView, exercises five navigation tabs, and invokes the packaged model module on synthetic local source data (formula fraction, Hungarian semantic query, verbatim QA). Model APK and instrumentation APK are built together for matching debug signatures. Separate 4 GiB emulator runs with Wi-Fi/data disabled and publishes logs; new model APKs require actual Android WebView inference success before upload. See the individual workflow run for the result on each model. Physical devices and real handwriting still need separate evaluation.
+
+## Offline recognition and PDF export
+
+The regular debug build imports the same four JavaScript modules as the optional model builds. A browser check loads the self-contained Transformers bundle locally, blocks external requests and runs model inference. The formula test exercises both a canvas sample and the app's crop pipeline. The three model APKs remain separate. The semantic model is included in each one.
+
+The Rust renderer now prepares and writes one page at a time. It keeps a shared text cache and releases each page scene after use. Paginated WebView exports request a transparent vector layer. The composition step restores the page color and embedded paper underneath it. Standalone PDFs retain the original canvas. The engine can stop before it prepares another page, before it writes a scene, or before it finalizes the PDF. A long individual operation can still delay cancellation. The final document and its compressed artwork must still fit in memory.
+
+## Editable control diagrams
+
+1. Open Experimental drawing tools and select Control block diagram → Draw.io.
+2. Enter the source page number and the left, top, right and bottom bounds as percentages of the page, measured from the top left. The default 0,0,100,100 uses the full page. Choose bounds that include all complete strokes of one diagram.
+3. Enable undirected connections to retain lines with no clear arrowhead. Leave it off to export only links with a detected direction.
+4. Check the editable diagram in Draw.io and add missing names, input signs and transfer functions.
+
+The recognizer uses rectangles, circles crossed by two diagonals, straight segments, short chains of right-angle bends and simple branches from output lines. It rejects ambiguous forks and links through an intervening block. A crossed circle records the symbol only. The export can omit labels, free inputs and outputs, and strokes with ambiguous endpoints. The summary reports how many selected strokes were left unassigned.

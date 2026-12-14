@@ -53,13 +53,28 @@ export async function convert(bytes, {fontBytes,onRendered,recognizeInk,onInkPro
           for(const issue of issues){const i=info.metadata.page_ids.indexOf(issue.archive_entry.replace(/\.page$/,''));const m=issue.message.match(/at 0x([0-9a-f]+)/i);if(i<0||!m)throw new Error('Unknown web card.');const obj=JSON.parse(session.debug(JSON.stringify({kind:'object',page:i,offset:parseInt(m[1],16)})));(pageInfo[i].webCards ||= []).push(decodeCard(entries[issue.archive_entry],obj));}}
         session.release_debug_source?.();
         const overlay=info.metadata.page_mode===0&&typeof session.render_pdf_overlay_with_progress==='function';
+        const canStop=typeof session.render_pdf_cancellable==='function';
+        let written=0;
         const reportProgress=p=>{
             if(!onProgress)return;
+            // Each SVG scene also has its own preparation and finalization.
+            // Report only document counters so the Android ETA does not reset
+            // hundreds of times during a long export.
+            if(canStop){
+                if(p.stage==='writingPdf'){
+                    written=p.completed;
+                    onProgress('Writing PDF',written,pages.length);
+                }else if(p.stage==='finalizing'&&written===pages.length){
+                    onProgress('Finalizing PDF',0,0);
+                }
+                return;
+            }
             const phase={preparing:'Preparing render',rendering:'Rendering PDF',writingPdf:'Writing PDF',finalizing:'Finalizing PDF'}[p.stage]||'Rendering PDF';
             const done=Number(p.completed),total=Number(p.total);
             onProgress(phase,Number.isSafeInteger(done)&&done>=0?Math.min(done,2147483647):0,Number.isSafeInteger(total)&&total>0?Math.min(total,2147483647):0);
         };
-        const output=overlay?session.render_pdf_overlay_with_progress(pages,reportProgress)
+        const output=canStop?session.render_pdf_cancellable(pages,overlay,reportProgress,cancelled)
+            :overlay?session.render_pdf_overlay_with_progress(pages,reportProgress)
             :onProgress&&typeof session.render_pdf_pages_detailed_with_progress==='function'
             ?session.render_pdf_pages_detailed_with_progress(pages,'auto',reportProgress)
             :session.render_pdf_pages_detailed(pages,'auto');
@@ -218,7 +233,7 @@ export async function start(bridge) {
             }
             else {
                 const replay=request({kind:'replay',inkOnly:true,page:page-1});
-                result=kind==='drawio'?exportDrawio(replay):kind==='json'?suggestRegions(replay):kind==='csv'?digitizePlot(replay,calibration):kind==='rxn'?reactionRxn(replay,{multipleBonds:calibration?.multipleBonds===true}):skeletalMol(replay,{multipleBonds:calibration?.multipleBonds===true});
+                result=kind==='drawio'?exportDrawio(replay,calibration??{}):kind==='json'?suggestRegions(replay):kind==='csv'?digitizePlot(replay,calibration):kind==='rxn'?reactionRxn(replay,{multipleBonds:calibration?.multipleBonds===true}):skeletalMol(replay,{multipleBonds:calibration?.multipleBonds===true});
             }
             bridge.analysisResult((kind==='texink'||kind==='texneural')?'tex':kind==='mollabel'?'mol':kind,result.content,result.summary);
         }catch(error){bridge.analysisResult((kind==='texink'||kind==='texneural')?'tex':kind==='mollabel'?'mol':kind,'',String(error));}

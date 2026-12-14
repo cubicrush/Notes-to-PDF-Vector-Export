@@ -727,7 +727,7 @@ public final class MainActivity extends Activity {
     private void chooseAnalysis(){
         if(!ready||busy||note==null||!vectorUnlocked)return;
         new AlertDialog.Builder(this).setTitle(tr("Experimental drawing tools","Kísérleti rajzfeldolgozás"))
-            .setItems(new String[]{tr("Calibrated chart → CSV","Kalibrált diagram → CSV"),tr("Unlabeled carbon skeleton → MOL","Jelöletlen szénváz → MOL"),tr("Stored formulas → LaTeX","Tárolt képletek → LaTeX"),tr("Source page → SVG","Forrásoldal → SVG"),tr("Calibrated handwritten table → Excel","Kalibrált kézírásos táblázat → Excel"),tr("Handwritten formula → LaTeX (experimental)","Kézzel írt képlet → LaTeX (kísérleti)"),tr("Simple skeletal reaction → RXN","Egyszerű szénvázas reakció → RXN"),tr("Rectangular block diagram → Draw.io","Téglalap alakú blokkdiagram → Draw.io"),tr("Suggest ink regions → JSON","Tollvonás-régiók elkülönítése → JSON"),tr("Local neural formula OCR (model APK only)","Helyi neurális képlet-OCR (modell-APK)"),tr("Molecule with selected atom labels","Molekula kijelölt atomjelekkel")},(d,w)->{
+            .setItems(new String[]{tr("Calibrated chart → CSV","Kalibrált diagram → CSV"),tr("Unlabeled carbon skeleton → MOL","Jelöletlen szénváz → MOL"),tr("Stored formulas → LaTeX","Tárolt képletek → LaTeX"),tr("Source page → SVG","Forrásoldal → SVG"),tr("Calibrated handwritten table → Excel","Kalibrált kézírásos táblázat → Excel"),tr("Handwritten formula → LaTeX (experimental)","Kézzel írt képlet → LaTeX (kísérleti)"),tr("Simple skeletal reaction → RXN","Egyszerű szénvázas reakció → RXN"),tr("Control block diagram → Draw.io","Szabályozási blokkdiagram → Draw.io"),tr("Suggest ink regions → JSON","Tollvonás-régiók elkülönítése → JSON"),tr("Local neural formula OCR (model APK only)","Helyi neurális képlet-OCR (modell-APK)"),tr("Molecule with selected atom labels","Molekula kijelölt atomjelekkel")},(d,w)->{
                 if(w==9&&!neuralModelAvailable()){status.setText(tr("Optional model debug build and sufficient memory required.","A külön modell-tesztverzió és elegendő szabad memória szükséges."));return;}
                 analysisParameters(new String[]{"csv","mol","tex","svg","xlsx","texink","rxn","drawio","json","texneural","mollabel"}[w]);
             }).show();
@@ -784,7 +784,16 @@ public final class MainActivity extends Activity {
             tr("Use an isolated unlabeled carbon skeleton. Parallel-bond detection is optional and experimental; atom labels, charges and stereochemistry are not recognized. Verify every bond.","Különálló, jelöletlen szénvázat használj. A párhuzamos többszörös kötések felismerése opcionális és kísérleti; atomjelölés, töltés és sztereokémia nem felismerhető. Ellenőrizd minden kötést.");
         if(kind.equals("texink")||kind.equals("texneural")){bounds.setText("0,0,100,100");add(form,text(tr("Formula bounds (%): left, top, right, bottom","Képlet határai (%): bal, felső, jobb, alsó"),14,INK,false),4);add(form,bounds,0);}
         if(kind.equals("mollabel"))warning=tr("Select isolated terminal atom labels only. Bonds must not cross label regions. English ink OCR may download its model; check every proposed label.","Csak elkülönített végállású atomjeleket jelölj ki. A kötések ne keresztezzék a régiókat. Az angol kézírásmodell letöltődhet; ellenőrizz minden javasolt jelet.");
-        if(kind.equals("drawio"))warning=tr("Closed rectangular blocks and straight arrows only; editable graph, no automatic transfer functions or equipment names.","Csak zárt téglalapok és egyenes nyilak; szerkeszthető gráf, automatikus átviteli függvény és berendezésnév nélkül.");
+        android.widget.CheckBox undirected=new android.widget.CheckBox(this);
+        if(kind.equals("drawio")){
+            bounds.setText("0,0,100,100");
+            add(form,text(tr("Diagram bounds as page percentages (left, top, right, bottom)","Az ábra határai az oldal százalékában (bal, felső, jobb, alsó)"),14,INK,false),4);
+            add(form,bounds,0);
+            undirected.setText(tr("Include lines without a clear arrowhead as undirected connections","A bizonytalan vagy hiányzó nyílhegyű vonalak megtartása irány nélkül"));
+            add(form,undirected,4);
+            warning=tr("Select one complete diagram. Supports rectangular blocks, crossed circles and straight or right-angle connections. Check the links and add signs, names and transfer functions in Draw.io.",
+                       "Egy teljes ábrát jelölj ki. Téglalap alakú blokkokat, áthúzott köröket, egyenes és derékszögben megtört összekötéseket ismer fel. A Draw.io-ban ellenőrizd a kapcsolatokat, és add meg az előjeleket, neveket és átviteli függvényeket.");
+        }
         if(kind.equals("json"))warning=tr("Suggests spatial ink clusters; unclassified regions are retained.","Térbeli tollvonáscsoportokat javasol; a nem besorolható régiókat megőrzi.");
         if(kind.equals("rxn"))warning=tr("Unlabeled carbon skeletons on each side of one horizontal arrow, optionally separated by isolated two-stroke plus signs. No chemical label or reagent OCR.","Jelöletlen szénvázak egy vízszintes reakciónyíl két oldalán, opcionálisan elkülönített, két vonásból álló pluszjelekkel. Nincs atomjel- vagy reagensfelismerés.");
         if(kind.equals("texink"))warning=tr("Select one complete formula. English handwriting model may download on first use. Fractions and simple indices are experimental; verify every symbol. No arbitrary equation recognition yet.","Egy teljes képletet jelölj ki. Az angol kézírásmodell első használatkor letöltődhet. A törtek és egyszerű indexek felismerése kísérleti; ellenőrizz minden jelet. Általános képletfelismerés még nincs.");
@@ -816,9 +825,12 @@ public final class MainActivity extends Activity {
                     String[] regions=labelRegions.getText().toString().split(";");if(regions.length>12)throw new IllegalArgumentException();org.json.JSONArray all=new org.json.JSONArray();
                     for(String region:regions){String[] coordinates=region.split(",");if(coordinates.length!=4)throw new IllegalArgumentException();org.json.JSONArray r=new org.json.JSONArray();for(String coord:coordinates){double value=Double.parseDouble(coord.trim());if(!Double.isFinite(value)||value<0||value>100)throw new IllegalArgumentException();r.put(value);}all.put(r);}cal.put("labelRegions",all);
                 }
-                if(kind.equals("texink")||kind.equals("texneural")){
-                    String[] bb=bounds.getText().toString().split(",");if(bb.length!=4)throw new IllegalArgumentException();
-                    org.json.JSONArray border=new org.json.JSONArray();for(String s:bb){double n=Double.parseDouble(s.trim());if(!Double.isFinite(n)||n<0||n>100)throw new IllegalArgumentException();border.put(n);}cal.put("bounds",border);
+                if(kind.equals("drawio"))cal.put("undirected",undirected.isChecked());
+                if(kind.equals("texink")||kind.equals("texneural")||kind.equals("drawio")){
+                    String[] bb=bounds.getText().toString().split(",",-1);if(bb.length!=4)throw new IllegalArgumentException();
+                    org.json.JSONArray border=new org.json.JSONArray();for(String s:bb){double n=Double.parseDouble(s.trim());if(!Double.isFinite(n)||n<0||n>100)throw new IllegalArgumentException();border.put(n);}
+                    if(border.getDouble(0)>=border.getDouble(2)||border.getDouble(1)>=border.getDouble(3))throw new IllegalArgumentException();
+                    cal.put("bounds",border);
                 }
                 if(kind.equals("xlsx")){
                     if(handwritingLanguage.isEmpty()){page.setError(tr("Enable handwriting recognition first.","Először engedélyezd a kézírás-felismerést."));return;}

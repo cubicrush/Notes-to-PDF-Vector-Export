@@ -159,6 +159,7 @@ impl DocumentSession {
             page_indices,
             color_mode,
             false,
+            &|| false,
             &mut progress::observer(callback),
         )?;
         serde_wasm_bindgen::to_value(&render_output::PdfOutput::from(output))
@@ -173,7 +174,27 @@ impl DocumentSession {
         callback: &js_sys::Function,
     ) -> Result<JsValue, JsError> {
         let output = self.render_pdf_output_with_progress(
-            page_indices, "auto", true, &mut progress::observer(callback),
+            page_indices, "auto", true, &|| false, &mut progress::observer(callback),
+        )?;
+        serde_wasm_bindgen::to_value(&render_output::PdfOutput::from(output))
+            .map_err(|error| JsError::new(&error.to_string()))
+    }
+
+    /// Interrupt a long export between scene generation and PDF writing, or
+    /// between pages, without unwinding through JavaScript or publishing bytes.
+    pub fn render_pdf_cancellable(
+        &self,
+        page_indices: &[u32],
+        omit_solid_canvas: bool,
+        callback: &js_sys::Function,
+        cancelled: &js_sys::Function,
+    ) -> Result<JsValue, JsError> {
+        let stop = || {
+            cancelled.call0(&JsValue::UNDEFINED)
+                .ok().and_then(|v| v.as_bool()).unwrap_or(false)
+        };
+        let output = self.render_pdf_output_with_progress(
+            page_indices, "auto", omit_solid_canvas, &stop, &mut progress::observer(callback),
         )?;
         serde_wasm_bindgen::to_value(&render_output::PdfOutput::from(output))
             .map_err(|error| JsError::new(&error.to_string()))
@@ -281,7 +302,7 @@ impl DocumentSession {
         page_indices: &[u32],
         color_mode: &str,
     ) -> Result<sdocx::PdfOutput, JsError> {
-        self.render_pdf_output_with_progress(page_indices, color_mode, false, &mut |_| {})
+        self.render_pdf_output_with_progress(page_indices, color_mode, false, &|| false, &mut |_| {})
     }
 
     fn render_pdf_output_with_progress(
@@ -289,6 +310,7 @@ impl DocumentSession {
         page_indices: &[u32],
         color_mode: &str,
         omit_solid_canvas: bool,
+        cancelled: &dyn Fn() -> bool,
         observer: &mut dyn FnMut(sdocx::Progress),
     ) -> Result<sdocx::PdfOutput, JsError> {
         let parsed = self.parsed()?;
@@ -311,7 +333,7 @@ impl DocumentSession {
             .text_cache
             .try_borrow_mut()
             .map_err(|_| JsError::new("document rendering is already in progress"))?;
-        sdocx::render_layout_pages_pdf_detailed_with_cache_and_progress(
+        sdocx::pdf::render_layout_pages_pdf_cancellable(
             &parsed.document,
             layout,
             &page_indices,
@@ -320,6 +342,7 @@ impl DocumentSession {
             &self.fonts,
             &mut cache,
             observer,
+            cancelled,
         )
         .map_err(|error| JsError::new(&error.to_string()))
     }
