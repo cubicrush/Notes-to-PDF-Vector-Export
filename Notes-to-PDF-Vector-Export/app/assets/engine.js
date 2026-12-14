@@ -84,6 +84,15 @@ export async function start(bridge) {
         return;
     }
 
+    // WebView can give evaluateJavascript an about:blank base. Resolve only
+    // these fixed module paths here, in the engine's own ES module context.
+    const models=Object.freeze({
+        formula:()=>import('./math-neural.js'),
+        quality:()=>import('./math-quality.js'),
+        assistant:()=>import('./assistant-neural.js'),
+        semantic:()=>import('./semantic-neural.js')
+    });
+    globalThis.notesModelModules=models;
     const cancelled=()=>bridge.isCancelled();
     const onProgress=(phase,done,total)=>bridge.workProgress(phase,done,total);
     function write(bytes){
@@ -135,16 +144,16 @@ export async function start(bridge) {
     globalThis.localAssistant=async query=>{
         try{
             const pages=JSON.parse(bridge.semanticPages());
-            const {answerLocalQuestion}=await import('./assistant-neural.js');
+            const {answerLocalQuestion}=await models.assistant();
             const r=await answerLocalQuestion(query,pages,onProgress,()=>bridge.isCancelled());
             bridge.analysisResult('md',r.content,r.summary);
         }catch(error){bridge.analysisResult('md','',String(error));}
     };
-    globalThis.clearSemanticCache=async()=>{const {clearSemanticCache}=await import('./semantic-neural.js');clearSemanticCache();};
+    globalThis.clearSemanticCache=async()=>{const {clearSemanticCache}=await models.semantic();clearSemanticCache();};
     globalThis.semanticSearch=async query=>{
         try{
             const pages=JSON.parse(bridge.semanticPages());
-            const {searchLocalSemantics}=await import('./semantic-neural.js');
+            const {searchLocalSemantics}=await models.semantic();
             const r=await searchLocalSemantics(query,pages,(done,total)=>onProgress('Semantic indexing',done,total),()=>bridge.isCancelled());
             bridge.analysisResult('md',r.content,r.summary);
         }catch(error){bridge.analysisResult('md','',String(error));}
@@ -174,7 +183,7 @@ export async function start(bridge) {
             else if(kind==='texneural'){
                 const gray=formulaPixels(request({kind:'replay',page:page-1}),calibration.bounds);
                 session.free();session=undefined;
-                const {recognizeNeuralFormula}=await import('./math-neural.js');
+                const {recognizeNeuralFormula}=await models.formula();
                 result=await recognizeNeuralFormula(gray,phase=>onProgress(phase,0,0));
             }
             else if(kind==='texink'){
