@@ -79,6 +79,62 @@ fn nodes(objects: &[StoredObject]) -> Value {
     )
 }
 
+// The recognizers need original samples, timing and pen classification.
+// Borrow slices directly so dense pages never allocate a JSON tree of paint
+// stamps, pressure curves, object metadata and duplicated coordinates.
+#[derive(Serialize)]
+struct InkSamples<'a> {
+    points: &'a [sdocx::Point],
+    timestamps: &'a [i64],
+}
+
+#[derive(Serialize)]
+struct InkProfile {
+    profile: Option<&'static str>,
+    top_layer: bool,
+}
+
+#[derive(Serialize)]
+struct InkItem<'a> {
+    geometry: InkProfile,
+    stroke: InkSamples<'a>,
+    milliseconds: bool,
+}
+
+#[derive(Serialize)]
+struct InkPage<'a> {
+    width: u32,
+    height: u32,
+    strokes: Vec<InkItem<'a>>,
+}
+
+fn recognition_ink(page: &sdocx::Page) -> Result<String, String> {
+    let strokes = page.composed_strokes().map(|(_, stroke)| {
+        let rendering = stroke.rendering.as_ref();
+        // Preserve the JS fallback for timestamps that cannot be represented
+        // exactly. Do not truncate 64-bit values to doubles.
+        let milliseconds = rendering.is_some_and(|r| r.properties.millisecond_timestamps)
+            && stroke.timestamps.len() == stroke.points.len()
+            && stroke.timestamps.iter().all(|v| v.unsigned_abs() <= 9_007_199_254_740_991);
+        InkItem {
+            geometry: InkProfile {
+                profile: stroke.pen_profile_name(),
+                top_layer: rendering.is_some_and(|r| r.properties.top_layer_pen),
+            },
+            stroke: InkSamples {
+                points: &stroke.points,
+                timestamps: if milliseconds { &stroke.timestamps } else { &[] },
+            },
+            milliseconds,
+        }
+    }).collect();
+    serde_json::to_string(&InkPage {
+        width: page.width,
+        height: page.height,
+        strokes,
+    }).map_err(|e| e.to_string())
+}
+
 impl Source {
     pub fn new(bytes: &[u8]) -> Result<Self, JsError> {
         let zip_length =
@@ -247,6 +303,36 @@ impl Source {
                         json!({"name":name,"byteLength":bytes.len(),"description":"Select a stored page for decoded objects; other payloads are available as raw bytes."})
                     }
                 }
+            }
+            // An older engine ignores these optional flags and supplies the
+            // full debugger payload. Existing unflagged inspector requests
+            // still expose every object and prepared paint sample.
+            "page" if r["compositionOnly"].as_bool() == Some(true) => {
+                let index = number(&r, "page")?;
+                let stored = parsed.stored_pages.get(index).ok_or("page out of bounds")?;
+                let page = parsed.document.pages.get(index).ok_or("page out of bounds")?;
+                // Only top-level images and text boxes affect JS repairs.
+                // Keep the original layer counts, including every ink object,
+                // to avoid dropping a last page which contains only ink.
+                let visible: Vec<_> = page.objects.iter().filter(|o| matches!(
+                    &o.content,
+                    sdocx::PageObjectContent::Element(
+                        sdocx::PageElement::TextBox(_) | sdocx::PageElement::PlacedImage(_)
+                    )
+                )).collect();
+                json!({
+                    "header": {"width": stored.page.header.width, "height": stored.page.header.height},
+                    "semanticObjects": visible,
+                    "template": page.template,
+                    "backgroundColor": page.background_color,
+                    "background": page.background,
+                    "layers": stored.page.layers.layers.iter()
+                        .map(|layer| json!({"objects":layer.objects.len()})).collect::<Vec<_>>()
+                })
+            }
+            "replay" if r["inkOnly"].as_bool() == Some(true) => {
+                let page = parsed.document.pages.get(number(&r, "page")?).ok_or("page out of bounds")?;
+                return recognition_ink(page);
             }
             "page" | "layer" | "object" | "replay" | "background" | "replay-svg" => {
                 let page_index = number(&r, "page")?;
@@ -493,6 +579,44 @@ mod source_tests {
         ask(json!({"kind":"bytes","entry":0,"offset":0,"length":1})).unwrap();
         assert_eq!(source.cache.as_ref().unwrap().0, 0);
     }
+    #[test]
+    fn compact_export_preserves_composition_and_ink_without_inflating_the_archive() {
+        let bytes = fixture();
+        let mut parsed = sdocx::parse_bytes_detailed(&bytes).unwrap();
+        parsed.document.pages[0].objects.push(sdocx::PageObject::from(sdocx::Stroke {
+            rendering: None,
+            bbox: sdocx::BoundingBox::default(),
+            points: vec![sdocx::Point { x: 1.25, y: 1.5 }, sdocx::Point { x: 2., y: 4. }],
+            pressures: vec![0.4, 0.9],
+            timestamps: vec![0, i64::MAX],
+            tilts: vec![],
+            orientations: vec![],
+            color: None,
+            pen_width: 2.,
+        }));
+        let layout = sdocx::layout_document(&parsed.document);
+        let mut source = Source::new(&bytes).unwrap();
+        let mut ask = |request: Value| -> Value {
+            let result = source.request(&parsed, &layout, &request.to_string()).unwrap();
+            serde_json::from_str(&result).unwrap()
+        };
+        let page = ask(json!({"kind":"page","page":0,"compositionOnly":true}));
+        let ink = ask(json!({"kind":"replay","page":0,"inkOnly":true}));
+        assert!(source.cache.is_none());
+        assert_eq!(page["semanticObjects"], json!([]));
+        assert_eq!(page["layers"][0]["objects"], 1);
+        assert_eq!(ink["strokes"][0]["stroke"]["timestamps"], json!([]));
+        assert!(ink["strokes"][0]["stroke"].get("pressures").is_none());
+        let full: Value = serde_json::from_str(&source.request(
+            &parsed, &layout, r#"{"kind":"replay","page":0}"#
+        ).unwrap()).unwrap();
+        assert_eq!(ink["width"], full["width"]);
+        assert_eq!(ink["height"], full["height"]);
+        assert_eq!(ink["strokes"][0]["stroke"]["points"], full["strokes"][0]["stroke"]["points"]);
+        assert_eq!(ink["strokes"][0]["geometry"]["profile"], full["strokes"][0]["geometry"]["profile"]);
+        assert!(source.request(&parsed, &layout, r#"{"kind":"page","page":99,"compositionOnly":true}"#).is_err());
+    }
+
     #[test]
     fn replay_borrows_semantic_strokes_instead_of_decoding_the_source_again() {
         let bytes = fixture();

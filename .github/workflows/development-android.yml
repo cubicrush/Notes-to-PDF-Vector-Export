@@ -419,6 +419,10 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: wasm-pack@0.15.0
+      - name: Test compact export metadata and original recognition samples
+        run: cargo test --locked -p sdocx-wasm --lib compact_export_preserves_composition
+      - name: Test page streaming, vector drawings, image and font preservation
+        run: cargo test --locked -p sdocx --features pdf,serde --test pdf_export
       - name: Test fallback pressure geometry
         run: cargo test --locked -p sdocx --lib --features pdf,serde interpolates_pressure_at_segment_endpoints
       - name: Compile Rust WASM engine and browser bindings

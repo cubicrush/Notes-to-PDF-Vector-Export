@@ -3,7 +3,7 @@ import {generationIds,decodeFormula} from './math-direct.js';
 // Optional debug model build. No remote inference or remote model loading.
 export async function recognizeNeuralFormula(pixels,onProgress=()=>{}){
  if(!(pixels instanceof Uint8ClampedArray)||pixels.length!==448*448)throw Error('Invalid grayscale formula crop.');
- const {AutoProcessor,AutoTokenizer,env,RawImage}=await import('/ml/transformers.web.min.js');
+ const {AutoProcessor,AutoTokenizer,env,RawImage}=await import('/ml/transformers.min.js');
  const ort=await import('/ml/ort.wasm.min.mjs');
  const base=new URL('/ml/',location.origin),modelId='onnx-community/TexTeller3-ONNX',dir=new URL('models/'+modelId+'/',base);
  env.allowRemoteModels=false;env.allowLocalModels=true;

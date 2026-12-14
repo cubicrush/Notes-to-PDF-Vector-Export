@@ -76,6 +76,12 @@ jobs:
             cat math-report/extractive-challenge.json || true
           fi
           exit "$status"
+      - name: Run packaged browser modules against local fixtures
+        working-directory: Notes-to-PDF-Vector-Export/app
+        timeout-minutes: 6
+        run: |
+          python3 -m pip install --break-system-packages playwright==1.56.0
+          python3 tools/browser-model-smoke.py ${{ matrix.mode }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:

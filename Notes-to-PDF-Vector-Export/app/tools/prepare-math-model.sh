@@ -59,7 +59,15 @@ for f in config.json tokenizer.json tokenizer_config.json special_tokens_map.jso
   curl --fail --location --retry 3 --connect-timeout 30 --max-time 600 "https://huggingface.co/$EMBED/resolve/$EMBED_REV/$f" -o "$DEST/models/$EMBED/$f"
   test -s "$DEST/models/$EMBED/$f"
 done
-cp node_modules/@huggingface/transformers/dist/transformers.web.min.js "$DEST/"
+# The .web distribution imports bare Node package names. A WebView needs
+# the browser bundle that already contains onnxruntime-web and -common.
+cp node_modules/@huggingface/transformers/dist/transformers.min.js "$DEST/"
+node --experimental-vm-modules --input-type=module - "$DEST/transformers.min.js" <<'NODE'
+import {readFileSync} from 'node:fs';
+import {SourceTextModule} from 'node:vm';
+const mod=new SourceTextModule(readFileSync(process.argv[2],'utf8'));
+if(mod.dependencySpecifiers.length) throw Error('Expected a standalone browser module, got imports: '+mod.dependencySpecifiers.join(', '));
+NODE
 cp node_modules/@huggingface/transformers/dist/ort-wasm-simd-threaded.jsep.{mjs,wasm} "$DEST/"
 if [[ "$MODE" == texteller-direct ]]; then
   mkdir -p "$DEST/ort-direct"

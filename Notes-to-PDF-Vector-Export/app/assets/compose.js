@@ -120,11 +120,12 @@ export function appendHandwritingText(p,lines,f,chars,scale,height){
 
 // Conservative native rendering path: never run paginated-note repair heuristics
 // on a scrolling note or on a background whose geometry is not understood.
-export async function composeNative(rendered,pages,{fontBytes,reason}={}){
+export async function composeNative(rendered,pages,{fontBytes,reason,overlay=false,cancelled=()=>false}={}){
  const doc=await PDFDocument.load(rendered,{updateMetadata:false});
  doc.registerFontkit(fontkit);
  let font,chars,count=0;
  for(let i=0;i<doc.getPageCount();i++){
+  if(cancelled())throw Error('Export cancelled.');
   const p=doc.getPage(i),{width:w,height:h}=p.getSize();
   if(!(w>0&&h>0&&Number.isFinite(w)&&Number.isFinite(h)))throw Error('Invalid native page dimensions.');
   // PDF viewers generally impose a 14400pt page edge limit. Scale long
@@ -133,6 +134,14 @@ export async function composeNative(rendered,pages,{fontBytes,reason}={}){
   p.scaleContent(scale,scale);p.translateContent(0,height-h*scale);
   p.setSize(width,height);p.setCropBox(0,0,width,height);
   const pi=pages[i],sourceWidth=Number(pi?.header?.width);
+  if(overlay){
+   // On fallback, keep the solid backing behind the transparent artwork.
+   const artwork=p.node.Contents()?.asArray().slice()||[];
+   p.node.set(N('Contents'),doc.context.obj([]));p.contentStream=undefined;p.contentStreamRef=undefined;
+   const col=pi?.backgroundColor||{r:255,g:255,b:255};
+   p.drawRectangle({x:0,y:0,width,height,color:rgb(col.r/255,col.g/255,col.b/255)});
+   p.node.set(N('Contents'),doc.context.obj([...p.node.Contents().asArray(),...artwork]));
+  }
   if(fontBytes&&sourceWidth>0&&pi.handwriting?.length){
    if(!font){font=await doc.embedFont(fontBytes,{subset:true});chars=new Set(font.getCharacterSet());}
    count+=appendHandwritingText(p,pi.handwriting,font,chars,width/sourceWidth,height);
@@ -153,8 +162,9 @@ export function requiredMediaFiles(info,pages){
  }
  return new Set((info.metadata?.media_manifest?.entries||[]).filter(e=>ids.has(e.bind_id)&&typeof e.file_name==='string').map(e=>'media/'+e.file_name));
 }
-export async function compose(note,rendered,info,pages,{alreadyScaled=false,fontBytes}={}){
- if(info.metadata.page_mode!==0)return composeNative(rendered,pages,{fontBytes,reason:'Continuous or unknown page layout: native rendering used.'});
+export async function compose(note,rendered,info,pages,{fontBytes,overlay=false,cancelled=()=>false,onProgress}={}){
+ if(info.metadata.page_mode!==0)return composeNative(rendered,pages,{fontBytes,overlay,cancelled,reason:'Continuous or unknown page layout: native rendering used.'});
+ if(cancelled())throw Error('Export cancelled.');
  const needed=requiredMediaFiles(info,pages);
  const media=needed.size?unzipSync(note,{filter:f=>needed.has(f.name)}):{},manifest=info.metadata.media_manifest?.entries||[];
  function asset(id){const matches=manifest.filter(x=>x.bind_id===id);if(matches.length!==1||!media['media/'+matches[0].file_name])throw new Error(`Missing media: ${id}`);return media['media/'+matches[0].file_name];}
@@ -169,7 +179,7 @@ export async function compose(note,rendered,info,pages,{alreadyScaled=false,font
  for(const span of body?.object_spans||[]){const im=span.content?.Image;if(!im)continue;if(!images.has(im.media_id)){const bytes=asset(im.media_id);images.set(im.media_id,bytes[0]===255&&bytes[1]===216?await doc.embedJpg(bytes):await doc.embedPng(bytes));}
  const found=(body.text_sections||[]).map((s,i)=>({s,i})).filter(({s})=>s.start_utf16<=span.text_index_utf16&&span.text_index_utf16<s.start_utf16+s.length_utf16);if(found.length!==1)throw new Error('The image page could not be identified.');const i=found[0].i;if(!placed.has(i))placed.set(i,[]);placed.get(i).push({...im,bbox:{...im.bbox}});}
  restoreInlineImageFlow(body,placed,info.metadata);
- await doc.flush();for(const im of images.values())keys.add(await key(doc.context.lookup(im.ref)));await removeInlineImages(doc,keys);
+ await doc.flush();for(const im of images.values())keys.add(await key(doc.context.lookup(im.ref)));if(keys.size)await removeInlineImages(doc,keys);
  // Recover one isolated body URL when stale flow pagination placed it on an
  // otherwise empty physical page. Never move page-local text or handwriting.
  const movedBody=new Map(),cleared=new Set(),bodyMoves=[];
@@ -187,7 +197,7 @@ export async function compose(note,rendered,info,pages,{alreadyScaled=false,font
    if(count===1)candidates.push(i);
   }
   if(targets.length===1&&candidates.length===1&&targets[0].i!==candidates[0]){
-   const from=candidates[0],to=targets[0].i,p=doc.getPage(from);stripCanvas(doc,p);
+   const from=candidates[0],to=targets[0].i,p=doc.getPage(from);if(!overlay)stripCanvas(doc,p);
    const content=streams(doc,p).map(s=>new TextDecoder().decode(decode(s))).join(' '),sizes=[...content.matchAll(/\/[A-Za-z0-9]+\s+([\d.]+)\s+Tf/g)].map(m=>Number(m[1]));
    const density=(info.metadata.default_page_dimensions?.[info.metadata.orientation?1:0]||0)/360;
    if(fontBytes&&!nativeFont)nativeFont=fontkit.create(fontBytes);
@@ -199,13 +209,14 @@ export async function compose(note,rendered,info,pages,{alreadyScaled=false,font
  }
  let count=doc.getPageCount();const last=pages[count-1],section=body?.text_sections?.[count-1];
  const omitted=count>1&&last.layers.every(l=>l.objects===0)&&!last.background?.pdf_paper?.length&&last.template==null&&last.background?.image_id==null&&(!section||section.length_utf16===0)&&!placed.has(count-1);if(omitted)count--;
- const report={pages:count,pdfBackgrounds:[],bodyImages:[],cards:[],omittedTrailingBlank:omitted,bodyMoves,removedAnnotationCaches:[],handwritingLines:0};
+ const report={pages:count,pdfBackgrounds:[],bodyImages:[],cards:[],omittedTrailingBlank:omitted,bodyMoves,removedAnnotationCaches:[],handwritingLines:0,overlay};
  for(let i=0;i<count;i++){
+  if(cancelled())throw Error('Export cancelled.');
   const pi=pages[i],w=pi.header.width,h=pi.header.height,papers=pi.background?.pdf_paper||[];let width=600,height=Math.floor(600*h/w),back;
   if(papers.length>1)throw new Error('Multiple PDF backgrounds are not supported yet.');
   if(papers.length){const r=papers[0],rect=Object.values(r.rectangle)[0];if(rect[0]!==0||rect[1]!==0||Math.abs(rect[2]-w)>1||Math.abs(rect[3]-h)>1)throw new Error('The PDF background does not cover the full page.');if(!sources.has(r.media_id))sources.set(r.media_id,await PDFDocument.load(asset(r.media_id),{updateMetadata:false}));const src=sources.get(r.media_id),sp=src.getPage(r.page_index);if(sp.getRotation().angle)throw new Error('Rotated PDF background.');({width,height}=sp.getSize());if(stripSamsungAnnotationCache(src,sp,pi.layers.some(l=>l.objects>0)))report.removedAnnotationCaches.push(i+1);[back]=await doc.embedPdf(src,[r.page_index]);report.pdfBackgrounds.push(i+1);}
-  const p=doc.getPage(i);if(!cleared.has(i))stripCanvas(doc,p);const factor=width/p.getWidth(),oldHeight=p.getHeight();p.scaleContent(factor,factor);p.translateContent(0,height-oldHeight*factor);
-  const overlay=p.node.Contents().asArray().slice();p.node.set(N('Contents'),doc.context.obj([]));p.contentStream=undefined;p.contentStreamRef=undefined;p.setSize(width,height);p.setCropBox(0,0,width,height);
+  const p=doc.getPage(i);if(!overlay&&!cleared.has(i))stripCanvas(doc,p);const factor=width/p.getWidth(),oldHeight=p.getHeight();p.scaleContent(factor,factor);p.translateContent(0,height-oldHeight*factor);
+  const artwork=p.node.Contents()?.asArray().slice()||[];p.node.set(N('Contents'),doc.context.obj([]));p.contentStream=undefined;p.contentStreamRef=undefined;p.setSize(width,height);p.setCropBox(0,0,width,height);
   const col=pi.backgroundColor||{r:255,g:255,b:255};p.drawRectangle({x:0,y:0,width,height,color:rgb(col.r/255,col.g/255,col.b/255)});if(back)p.drawPage(back,{x:0,y:0,width,height});
   const scale=width/w;
   for(const im of placed.get(i)||[]){if(im.rotation_degrees)throw new Error('Rotated inline image.');const b=im.bbox,img=images.get(im.media_id),x=b.x_min*scale,y=height-b.y_max*scale,bw=(b.x_max-b.x_min)*scale,bh=(b.y_max-b.y_min)*scale;
@@ -222,7 +233,9 @@ export async function compose(note,rendered,info,pages,{alreadyScaled=false,font
    const f=await getInkFont();
    report.handwritingLines+=appendHandwritingText(p,pi.handwriting,f,inkChars,scale,height);
   }
-  const underlay=p.node.Contents().asArray().slice();p.node.set(N('Contents'),doc.context.obj([...underlay,...overlay]));if(i%20===0)console.log('Oldal',i+1);
+  const underlay=p.node.Contents().asArray().slice();p.node.set(N('Contents'),doc.context.obj([...underlay,...artwork]));
+  onProgress?.('Composing PDF',i+1,count);
  }
+ if(cancelled())throw Error('Export cancelled.');
  while(doc.getPageCount()>count)doc.removePage(doc.getPageCount()-1);await doc.flush();quantizeRobotoWidths(doc);return {bytes:await doc.save(),report};
 }

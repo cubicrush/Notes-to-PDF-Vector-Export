@@ -2,7 +2,7 @@ import {rankSemantic,createPassageCache} from './semantic-tools.js';
 const passageCache=createPassageCache();
 export function clearSemanticCache(){passageCache.clear();}
 export async function retrieveLocalSemantics(query,pages,progress,cancelled){
- const {pipeline,env}=await import('/ml/transformers.web.min.js');
+ const {pipeline,env}=await import('/ml/transformers.min.js');
  env.allowRemoteModels=false;env.allowLocalModels=true;
  env.localModelPath=new URL('/ml/models/',location.origin).href;
  env.useBrowserCache=false;env.backends.onnx.wasm.numThreads=1;env.backends.onnx.wasm.proxy=false;

@@ -5,7 +5,7 @@ import {assistantPrompt,reviewedAnswer} from './assistant-tools.js';
 export async function answerLocalQuestion(query,pages,progress,cancelled){
  const result=await retrieveLocalSemantics(query,pages,(done,total)=>progress('Semantic indexing',done,total),cancelled);
  if(cancelled())throw Error('Cancelled.');
- const {pipeline,env}=await import('/ml/transformers.web.min.js');
+ const {pipeline,env}=await import('/ml/transformers.min.js');
  env.allowRemoteModels=false;env.allowLocalModels=true;
  // Prefer the non-generative source span model when installed. Qwen remains
  // experimental and separately gated by its own model quality tests.

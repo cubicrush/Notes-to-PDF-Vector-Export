@@ -158,10 +158,31 @@ impl DocumentSession {
         let output = self.render_pdf_output_with_progress(
             page_indices,
             color_mode,
+            false,
             &mut progress::observer(callback),
         )?;
         serde_wasm_bindgen::to_value(&render_output::PdfOutput::from(output))
             .map_err(|error| JsError::new(&error.to_string()))
+    }
+
+    /// Export paginated note artwork for a caller that paints its own solid
+    /// background and PDF paper. Standalone PDF APIs keep the original canvas.
+    pub fn render_pdf_overlay_with_progress(
+        &self,
+        page_indices: &[u32],
+        callback: &js_sys::Function,
+    ) -> Result<JsValue, JsError> {
+        let output = self.render_pdf_output_with_progress(
+            page_indices, "auto", true, &mut progress::observer(callback),
+        )?;
+        serde_wasm_bindgen::to_value(&render_output::PdfOutput::from(output))
+            .map_err(|error| JsError::new(&error.to_string()))
+    }
+
+    /// The caller finished metadata/ink inspection and only needs the parsed
+    /// document for rendering. Free the original archive and expansion cache.
+    pub fn release_debug_source(&mut self) {
+        self.debugger = None;
     }
 
     /// Lazy debugger request. Large integers are returned as decimal strings.
@@ -260,13 +281,14 @@ impl DocumentSession {
         page_indices: &[u32],
         color_mode: &str,
     ) -> Result<sdocx::PdfOutput, JsError> {
-        self.render_pdf_output_with_progress(page_indices, color_mode, &mut |_| {})
+        self.render_pdf_output_with_progress(page_indices, color_mode, false, &mut |_| {})
     }
 
     fn render_pdf_output_with_progress(
         &self,
         page_indices: &[u32],
         color_mode: &str,
+        omit_solid_canvas: bool,
         observer: &mut dyn FnMut(sdocx::Progress),
     ) -> Result<sdocx::PdfOutput, JsError> {
         let parsed = self.parsed()?;
@@ -283,7 +305,8 @@ impl DocumentSession {
         {
             return Err(JsError::new("page index is out of bounds"));
         }
-        let pdf_options = sdocx::PdfOptions::new(self.fonts.database());
+        let mut pdf_options = sdocx::PdfOptions::new(self.fonts.database());
+        pdf_options.omit_solid_canvas = omit_solid_canvas;
         let mut cache = self
             .text_cache
             .try_borrow_mut()

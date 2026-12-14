@@ -134,6 +134,21 @@ fn original_samples(points: &Cow<'_, [crate::Point]>) -> bool {
     matches!(points, Cow::Borrowed(_))
 }
 
+impl Stroke {
+    /// Resolve the saved pen profile without calculating paint geometry.
+    pub fn pen_profile_name(&self) -> Option<&'static str> {
+        self.rendering
+            .as_ref()
+            .and_then(|r| r.pen_name.as_deref())
+            .and_then(|name| {
+                name.strip_prefix("com.samsung.android.sdk.pen.pen.preload.")
+                    .or_else(|| (name == "Eraser").then_some("Eraser"))
+            })
+            .and_then(|name| PEN_PROFILES.iter().find(|p| p.name == name))
+            .map(|p| p.name)
+    }
+}
+
 /// Prepare a verified native geometry profile when its saved inputs match.
 /// Other profiles retain the explicit pressure approximation.
 pub fn prepare_stroke(stroke: &Stroke, dark_mode: bool) -> PreparedStroke<'_> {
@@ -176,15 +191,6 @@ pub fn prepare_stroke(stroke: &Stroke, dark_mode: bool) -> PreparedStroke<'_> {
                     .map_or(1., |argb| f64::from(argb >> 24) / 255.),
             )
         };
-    let profile = stroke
-        .rendering
-        .as_ref()
-        .and_then(|r| r.pen_name.as_deref())
-        .and_then(|name| {
-            name.strip_prefix("com.samsung.android.sdk.pen.pen.preload.")
-                .or_else(|| (name == "Eraser").then_some("Eraser"))
-        })
-        .and_then(|name| PEN_PROFILES.iter().find(|p| p.name == name));
     let mut bounds: Option<BoundingBox> = None;
     for (index, point) in points.iter().enumerate() {
         // A vertex belongs to its incoming and outgoing segment. Include both
@@ -246,7 +252,7 @@ pub fn prepare_stroke(stroke: &Stroke, dark_mode: bool) -> PreparedStroke<'_> {
             .rendering
             .as_ref()
             .is_some_and(|r| r.properties.top_layer_pen),
-        profile: profile.map(|p| p.name),
+        profile: stroke.pen_profile_name(),
     }
 }
 

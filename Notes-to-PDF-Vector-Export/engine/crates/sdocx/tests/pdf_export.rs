@@ -442,6 +442,35 @@ fn selected_layout_pages_preserve_requested_order_and_duplicates() {
 }
 
 #[test]
+fn streamed_pages_keep_selection_order_and_release_each_scene_before_the_next() {
+    use sdocx::{DocumentTextCache, ProgressStage, render_layout_pages_pdf_detailed_with_cache_and_progress};
+    let document = selected_document();
+    let layout = sdocx::layout_document(&document);
+    let fonts = sdocx::fonts::FontBook::default();
+    let mut events = Vec::new();
+    let selected = [2, 0, 2, 1];
+    let output = render_layout_pages_pdf_detailed_with_cache_and_progress(
+        &document, &layout, &selected, &Default::default(), &PdfOptions::default(),
+        &fonts, &mut DocumentTextCache::default(), &mut |p| {
+            if matches!(p.stage, ProgressStage::Pages | ProgressStage::WritingPdf) && p.completed > 0 {
+                events.push((p.stage, p.completed, p.total));
+            }
+        },
+    ).unwrap();
+    let mut expected = Vec::new();
+    for i in 1..=selected.len() {
+        expected.push((ProgressStage::Pages, i, Some(selected.len())));
+        expected.push((ProgressStage::WritingPdf, i, Some(selected.len())));
+    }
+    assert_eq!(events, expected);
+    assert_eq!(output.pages.iter().map(|p| p.page_index).collect::<Vec<_>>(), selected);
+    let pdf = lopdf::Document::load_mem(&output.bytes).unwrap();
+    let ids = pdf.get_pages();
+    assert_eq!(ids.len(), selected.len());
+    assert_eq!(pdf.get_page_content(ids[&1]).unwrap(), pdf.get_page_content(ids[&3]).unwrap());
+}
+
+#[test]
 fn selected_layout_pages_reject_empty_indices_invalid_indices_and_dpi() {
     let document = selected_document();
     let layout = sdocx::layout_document(&document);

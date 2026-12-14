@@ -197,7 +197,7 @@ impl DocumentTextCache {
         observer(Progress::pending(ProgressStage::Preparing));
         self.bind(document, options, fonts);
         let (mut rendered, scene) =
-            self.prepare_page(document, page, options, false, fonts, false, observer);
+            self.prepare_page(document, page, options, false, fonts, false, false, observer);
         observer(Progress::pending(ProgressStage::Finalizing));
         rendered.svg = scene.finish();
         Some(rendered)
@@ -398,6 +398,7 @@ impl DocumentTextCache {
             replay,
             fonts,
             false,
+            false,
             &mut |_| {},
         );
         RenderedPage {
@@ -407,39 +408,26 @@ impl DocumentTextCache {
     }
 
     #[cfg(feature = "pdf")]
-    pub(crate) fn render_layout_page_scenes(
-        &mut self,
-        document: &Document,
-        pages: &[&crate::LayoutPage],
-        options: &RenderOptions,
-        fonts: &fonts::FontBook,
-        observer: &mut dyn FnMut(Progress),
-    ) -> Vec<RenderedScene> {
-        observer(Progress::pending(ProgressStage::Preparing));
+    pub(crate) fn pdf_scene_renderer<'a>(
+        &'a mut self,
+        document: &'a Document,
+        options: &'a RenderOptions,
+        fonts: &'a fonts::FontBook,
+        omit_solid_canvas: bool,
+    ) -> impl FnMut(&crate::LayoutPage, &mut dyn FnMut(Progress)) -> RenderedScene + 'a {
+        // Bind once for the selection. Only the current page needs an SVG
+        // carrier and a native text registry while the PDF writer runs.
         self.bind(document, options, fonts);
-        pages
-            .iter()
-            .enumerate()
-            .map(|(index, page)| {
-                observer(Progress::pending(ProgressStage::Preparing));
-                let (mut page, mut scene) =
-                    self.prepare_page(document, page, options, false, fonts, true, observer);
-                let text = scene.take_native_text();
-                let text_error = scene.take_native_text_error();
-                observer(Progress::pending(ProgressStage::Finalizing));
-                page.svg = scene.finish();
-                observer(Progress::new(
-                    ProgressStage::Pages,
-                    index + 1,
-                    Some(pages.len()),
-                ));
-                RenderedScene {
-                    page,
-                    text,
-                    text_error,
-                }
-            })
-            .collect()
+        move |page: &crate::LayoutPage, observer: &mut dyn FnMut(Progress)| {
+            observer(Progress::pending(ProgressStage::Preparing));
+            let (mut page, mut scene) =
+                self.prepare_page(document, page, options, false, fonts, true, omit_solid_canvas, observer);
+            let text = scene.take_native_text();
+            let text_error = scene.take_native_text_error();
+            observer(Progress::pending(ProgressStage::Finalizing));
+            page.svg = scene.finish();
+            RenderedScene { page, text, text_error }
+        }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -451,6 +439,7 @@ impl DocumentTextCache {
         replay: bool,
         fonts: &fonts::FontBook,
         retain_text: bool,
+        omit_solid_canvas: bool,
         observer: &mut dyn FnMut(Progress),
     ) -> (RenderedPage, Scene) {
         let page = &layout_page.page;
@@ -478,6 +467,7 @@ impl DocumentTextCache {
             &text_renderer,
             body_text.as_ref(),
             retain_text,
+            omit_solid_canvas,
             observer,
         );
         (
@@ -858,9 +848,9 @@ fn render_page_contents_svg(
     text_renderer: &TextRenderer<'_>,
     body_text: Option<&PreparedBodyText>,
     retain_text: bool,
+    omit_solid_canvas: bool,
     observer: &mut dyn FnMut(Progress),
 ) -> Scene {
-    let bg = color_hex(&theme.background());
     let vb_x = 0.0;
     let vb_y = 0.0;
     let vb_w = page.width as f64;
@@ -880,14 +870,17 @@ fn render_page_contents_svg(
     }
     #[cfg(not(feature = "pdf"))]
     let _ = retain_text;
-    svg.push(
-        Rectangle::new()
-            .x(vb_x)
-            .y(vb_y)
-            .width(vb_w)
-            .height(vb_h)
-            .fill(Paint::from_hex(&bg)),
-    );
+    if !omit_solid_canvas {
+        let bg = color_hex(&theme.background());
+        svg.push(
+            Rectangle::new()
+                .x(vb_x)
+                .y(vb_y)
+                .width(vb_w)
+                .height(vb_h)
+                .fill(Paint::from_hex(&bg)),
+        );
+    }
 
     if let Ok(Some(pattern)) = crate::page_background::template_pattern(page, metadata) {
         match pattern {
@@ -3547,10 +3540,12 @@ mod tests {
         }
         #[cfg(feature = "pdf")]
         {
-            let pages = layout.pages.iter().collect::<Vec<_>>();
-            let scenes =
-                cache.render_layout_page_scenes(&document, &pages, &options, &fonts, &mut |_| {});
-            assert!(scenes.iter().all(|scene| scene.text_error.is_none()));
+            {
+                let mut render = cache.pdf_scene_renderer(&document, &options, &fonts, false);
+                for page in &layout.pages {
+                    assert!(render(page, &mut |_| {}).text_error.is_none());
+                }
+            }
             assert!(super::Rc::ptr_eq(&plan, &cache.plans[0].1));
         }
     }

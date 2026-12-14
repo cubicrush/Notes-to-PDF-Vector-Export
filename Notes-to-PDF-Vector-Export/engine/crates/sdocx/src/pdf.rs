@@ -37,6 +37,9 @@ pub struct PdfOptions {
     pub dpi: f32,
     /// Request validated PDF/A-2b serialization. Do not post-process this output.
     pub archival_pdfa2b: bool,
+    /// Omit just the solid canvas for consumers supplying a backing layer.
+    /// Templates, text, highlights and all other page content are preserved.
+    pub omit_solid_canvas: bool,
     pub font_database: Arc<fontdb::Database>,
     pub native_font_names: Option<NativeFontNameConfig>,
     retained_fonts: Option<FontBook>,
@@ -47,6 +50,7 @@ impl PdfOptions {
         Self {
             dpi: 96.0,
             archival_pdfa2b: false,
+            omit_solid_canvas: false,
             font_database,
             native_font_names: None,
             retained_fonts: None,
@@ -57,6 +61,7 @@ impl PdfOptions {
         Self {
             dpi: 96.0,
             archival_pdfa2b: false,
+            omit_solid_canvas: false,
             font_database: fonts.database(),
             native_font_names: fonts.native_name_config().cloned(),
             retained_fonts: Some(fonts.clone()),
@@ -254,30 +259,30 @@ pub fn render_layout_pages_pdf_detailed_with_cache_and_progress(
                 .ok_or(PdfError::InvalidPageIndex { page_index })
         })
         .collect::<Result<Vec<_>, PdfError>>()?;
-    let scenes =
-        cache.render_layout_page_scenes(document, &selected_pages, render_options, fonts, observer);
+    observer(Progress::pending(ProgressStage::Preparing));
+    let mut render = cache.pdf_scene_renderer(
+        document, render_options, fonts, pdf_options.omit_solid_canvas,
+    );
+    let mut pages = Vec::with_capacity(page_indices.len());
     let bytes = render_pages_pdf_with_progress(
-        scenes.iter().map(|scene| PdfPage {
-            page: &scene.page,
-            text: Some(&scene.text),
-            text_error: scene.text_error.as_deref(),
-        }),
+        page_indices.iter().copied().zip(selected_pages),
+        |(page_index, layout_page), observer| {
+            let mut scene = render(layout_page, observer);
+            let page = &mut scene.page;
+            pages.push(PdfPageDiagnostics {
+                page_index,
+                source_page_index: page.source_page_index,
+                text_diagnostics: std::mem::take(&mut page.text_diagnostics),
+                object_diagnostics: std::mem::take(&mut page.object_diagnostics),
+                geometry_diagnostics: std::mem::take(&mut page.geometry_diagnostics),
+                paint_diagnostics: std::mem::take(&mut page.paint_diagnostics),
+            });
+            observer(Progress::new(ProgressStage::Pages, pages.len(), Some(page_indices.len())));
+            PageSource::Scene(Box::new(scene))
+        },
         &pdf_options,
         observer,
     )?;
-    let pages = page_indices
-        .iter()
-        .copied()
-        .zip(scenes)
-        .map(|(page_index, scene)| PdfPageDiagnostics {
-            page_index,
-            source_page_index: scene.page.source_page_index,
-            text_diagnostics: scene.page.text_diagnostics,
-            object_diagnostics: scene.page.object_diagnostics,
-            geometry_diagnostics: scene.page.geometry_diagnostics,
-            paint_diagnostics: scene.page.paint_diagnostics,
-        })
-        .collect();
     Ok(PdfOutput { bytes, pages })
 }
 
@@ -295,6 +300,14 @@ pub fn render_svg_pages_pdf(
     )
 }
 
+// SVG callers lend an existing page. Parsed documents supply an owned
+// scene so dropping the source at the end of the loop frees its SVG.
+enum PageSource<'a> {
+    Borrowed(PdfPage<'a>),
+    Scene(Box<crate::render::RenderedScene>),
+}
+
+#[derive(Clone, Copy)]
 struct PdfPage<'a> {
     page: &'a RenderedPage,
     text: Option<&'a NativeTextRegistry>,
@@ -320,11 +333,12 @@ fn render_pages_pdf<'a>(
     pages: impl IntoIterator<Item = PdfPage<'a>>,
     options: &PdfOptions,
 ) -> Result<Vec<u8>, PdfError> {
-    render_pages_pdf_with_progress(pages, options, &mut |_| {})
+    render_pages_pdf_with_progress(pages, |page, _| PageSource::Borrowed(page), options, &mut |_| {})
 }
 
-fn render_pages_pdf_with_progress<'a>(
-    pages: impl IntoIterator<Item = PdfPage<'a>>,
+fn render_pages_pdf_with_progress<'a, T>(
+    pages: impl IntoIterator<Item = T>,
+    mut prepare: impl FnMut(T, &mut dyn FnMut(Progress)) -> PageSource<'a>,
     options: &PdfOptions,
     observer: &mut dyn FnMut(Progress),
 ) -> Result<Vec<u8>, PdfError> {
@@ -355,7 +369,16 @@ fn render_pages_pdf_with_progress<'a>(
     let (lower, upper) = pages.size_hint();
     let total = (upper == Some(lower)).then_some(lower);
     observer(Progress::new(ProgressStage::WritingPdf, 0, total));
-    for (page_index, source) in pages.enumerate() {
+    for (page_index, item) in pages.enumerate() {
+        let input = prepare(item, observer);
+        let source = match &input {
+            PageSource::Borrowed(page) => *page,
+            PageSource::Scene(scene) => PdfPage {
+                page: &scene.page,
+                text: Some(&scene.text),
+                text_error: scene.text_error.as_deref(),
+            },
+        };
         page_count += 1;
         let rendered = source.page;
         if let Some(message) = source.text_error {
