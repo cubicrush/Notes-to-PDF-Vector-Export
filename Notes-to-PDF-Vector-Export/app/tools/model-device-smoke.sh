@@ -33,7 +33,7 @@ ldd "$ANDROID_HOME/emulator/qemu/linux-x86_64/qemu-system-x86_64" > /tmp/emulato
 "$ANDROID_HOME/emulator/emulator" -version
 "$ANDROID_HOME/emulator/emulator" -accel-check
 adb start-server
-"$ANDROID_HOME/emulator/emulator" -avd notes-ci -port 5554 -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader -accel on -memory 4096 -cores 2 -verbose > /tmp/notes-emulator.log 2>&1 &
+"$ANDROID_HOME/emulator/emulator" -avd notes-ci -port 5554 -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader -accel on -memory 5120 -cores 2 -verbose > /tmp/notes-emulator.log 2>&1 &
 EMULATOR_PID=$!
 trap 'rc=$?; if [[ $rc != 0 ]]; then tail -n 150 /tmp/notes-emulator.log || true; adb devices -l || true; fi; adb -s emulator-5554 emu kill || true; kill "$EMULATOR_PID" 2>/dev/null || true' EXIT
 export ANDROID_SERIAL=emulator-5554
@@ -48,6 +48,15 @@ adb install -t "$2"
 # Test actual local model modules with Android networking disabled.
 adb shell svc wifi disable
 adb shell svc data disable
-timeout 480 adb shell am instrument -w -e model "$3" hu.notesexport.pdf.fixed.debug.test/hu.notesexport.pdf.PackageSmokeRunner | tr -d '\r' | tee /tmp/device-smoke.log
+timeout 900 adb shell am instrument -w -e model "$3" hu.notesexport.pdf.fixed.debug.test/hu.notesexport.pdf.PackageSmokeRunner | tr -d '\r' | tee /tmp/device-smoke.log
 grep -Fx "MODEL_WEBVIEW_SMOKE=PASS:$3" /tmp/device-smoke.log
+if [[ "$3" == all-in-one ]]; then
+  for check in APKG_DEVICE_SMOKE NATIVE_DEVICE_SMOKE MODEL_IMPORTS; do
+    grep -Fx "$check=PASS" /tmp/device-smoke.log
+  done
+  for mode in semantic extractive texteller-direct; do
+    grep -E "^MODEL_WEBVIEW_MS=$mode:[0-9]+$" /tmp/device-smoke.log
+  done
+  test "$(grep -c '^MODEL_WEBVIEW_MS=semantic:' /tmp/device-smoke.log)" = 2
+fi
 adb shell dumpsys meminfo hu.notesexport.pdf.fixed.debug > /tmp/model-device-memory.log || true

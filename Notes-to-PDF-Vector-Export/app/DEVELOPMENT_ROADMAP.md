@@ -1,5 +1,5 @@
 # Selected feature development
-Development branch only; test ads and separate debug package. No production release.
+The development workflow produces one installable test app, `Notes-to-PDF-all-in-one-debug.apk`. All features share the development package with test ads. The Play release stays separate.
 
 Implemented first pass:
 - Final-output page ranges (1-based; original order; validation after conversion). Not secure redaction. Links to omitted pages, forms and imported outline preservation need dedicated tests.
@@ -120,11 +120,13 @@ Next stability pass: volatile bounded semantic passage-embedding cache, exact co
 
 Expanded independent challenge: actual MiniLM retrieval 7/7, extractive QA 8/8; formula challenge raw 4/6, remaining two using plain text boxes around correct characters. Add explicit conservative typography cleanup to the app's editable math candidate (raw output shown in summary), only on isolated equations with simple algebraic text groups. Preserve original raw exact/structural metrics, report separate editableStructural metric and gate the additional challenge on the actual exported candidate. Existing raw baseline and simulated-ink holdout gates unchanged. Prose, units-only groups, nested macros and ambiguous scripts remain unchanged. Two new targeted tests.
 
-Device model gate: instrumentation launches the real MainActivity and its same-origin WebView, exercises five navigation tabs, and invokes the packaged model module on synthetic local source data (formula fraction, Hungarian semantic query, verbatim QA). Model APK and instrumentation APK are built together for matching debug signatures. Separate 4 GiB emulator runs with Wi-Fi/data disabled and publishes logs; new model APKs require actual Android WebView inference success before upload. See the individual workflow run for the result on each model. Physical devices and real handwriting still need separate evaluation.
+The Android device test installs the signed application once and disables Wi-Fi and mobile data. It verifies Anki export, native PDF generation and resumption, then opens the app, visits each workspace, checks model availability and runs search, the extractive assistant, formula recognition and a second search in one WebView. The instrumentation helper stays on the runner. Only the tested application APK is offered for installation.
 
 ## Offline recognition and PDF export
 
-The regular debug build imports the same four JavaScript modules as the optional model builds. A browser check loads the self-contained Transformers bundle locally, blocks external requests and runs model inference. The formula test exercises both a canvas sample and the app's crop pipeline. The three model APKs remain separate. The semantic model is included in each one.
+Run `bash tools/prepare-math-model.sh src/debug/assets/ml all-in-one` in the app directory before the debug build to package MiniLM search, TexTeller3 formula recognition and the XLM-R extractive assistant. The APK includes one copy of each model. Their weights load on demand and sessions are released after use. The single-model modes remain available for isolated quality tests. The release build uses its existing assets.
+
+The Android workflow checks model hashes inside the APK and runs offline inference before uploading the user-facing build. The separate browser checks cover both a canvas sample and the formula crop pipeline. On supported devices the memory checks require 1800 MiB available for semantic search and 2500 MiB for formula recognition or extractive answers. Check results on physical devices before release.
 
 The Rust renderer now prepares and writes one page at a time. It keeps a shared text cache and releases each page scene after use. Paginated WebView exports request a transparent vector layer. The composition step restores the page color and embedded paper underneath it. Standalone PDFs retain the original canvas. The engine can stop before it prepares another page, before it writes a scene, or before it finalizes the PDF. A long individual operation can still delay cancellation. The final document and its compressed artwork must still fit in memory.
 

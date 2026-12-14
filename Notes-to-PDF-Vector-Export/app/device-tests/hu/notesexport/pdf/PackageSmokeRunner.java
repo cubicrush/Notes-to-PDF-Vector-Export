@@ -118,7 +118,7 @@ public final class PackageSmokeRunner extends Instrumentation {
         return result.get();
     }
     private void runModelSmoke(String mode)throws Exception{
-        require(java.util.Arrays.asList("semantic","extractive","texteller-direct","modules").contains(mode),"known model mode");
+        require(java.util.Arrays.asList("semantic","extractive","texteller-direct","modules","all-in-one").contains(mode),"known model mode");
         android.content.Intent intent=new android.content.Intent(getTargetContext(),MainActivity.class).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
         MainActivity activity=(MainActivity)startActivitySync(intent);
         try{
@@ -143,48 +143,67 @@ public final class PackageSmokeRunner extends Instrumentation {
                     tabs[0].performClick();
                 }catch(Exception e){throw new RuntimeException(e);}
             });
-            String js;
-            // Exercise the same fixed module loaders the UI uses. Injected scripts
-            // have no reliable module base URL in Android WebView.
-            if("modules".equals(mode)){
-                js="(async()=>{const m=globalThis.notesModelModules;"+
-                   "const [f,q,a,s]=await Promise.all([m.formula(),m.quality(),m.assistant(),m.semantic()]);"+
-                   "return {ok:[f.recognizeNeuralFormula,q.structuralLatex,a.answerLocalQuestion,s.retrieveLocalSemantics].every(x=>typeof x==='function')};})()";
-            }else if("texteller-direct".equals(mode)){
-                js="(async()=>{const {recognizeNeuralFormula}=await globalThis.notesModelModules.formula();const {structuralLatex}=await globalThis.notesModelModules.quality();"+
-                   "const c=document.createElement('canvas');c.width=c.height=448;const x=c.getContext('2d');x.fillStyle='white';x.fillRect(0,0,448,448);x.strokeStyle='black';x.lineWidth=5;"+
-                   "for(const p of [[[220,150],[233,139],[233,182]],[[183,202],[267,202]],[[212,223],[221,214],[235,215],[242,224],[239,234],[212,258],[244,258]]]){x.beginPath();x.moveTo(...p[0]);for(const q of p.slice(1))x.lineTo(...q);x.stroke();}"+
-                   "const rgba=x.getImageData(0,0,448,448).data,gray=new Uint8ClampedArray(448*448);for(let i=0;i<gray.length;i++)gray[i]=rgba[4*i];"+
-                   "const r=await recognizeNeuralFormula(gray);return {ok:structuralLatex(r.content)==='\\\\frac{1}{2}',answer:r.content};})()";
-            }else if("extractive".equals(mode)){
-                js="(async()=>{const {answerLocalQuestion}=await globalThis.notesModelModules.assistant();const p=[{title:'Synthetic kinetics',page:2,text:'The measured apparent activation energy was 60 kJ/mol.'}];"+
-                   "const r=await answerLocalQuestion('What is the measured activation energy?',p,()=>{},()=>false);return {ok:r.content.includes('60 kJ/mol')&&r.content.includes('Source: Synthetic kinetics')&&r.content.startsWith('# Extracted answer candidate'),answer:r.content};})()";
-            }else{
-                js="(async()=>{const {retrieveLocalSemantics}=await globalThis.notesModelModules.semantic();const p=[{title:'Kinetika',page:3,text:'Higher temperature usually increases chemical reaction rates.'},{title:'Logistics',page:8,text:'A warehouse stores finished products and manages shipments.'}];"+
-                   "const r=await retrieveLocalSemantics('Hogyan befolyásolja a hőmérséklet a kémiai reakció sebességét?',p,()=>{},()=>false);return {ok:r.results[0]?.title==='Kinetika',answer:r.results[0]?.title};})()";
-            }
-            long started=android.os.SystemClock.elapsedRealtime();
-            evaluate(web,"globalThis.__deviceModelSmoke=null;"+js+".then(r=>globalThis.__deviceModelSmoke=r).catch(e=>globalThis.__deviceModelSmoke={ok:false,error:String(e),trace:String(e?.stack||'').slice(0,1600)});void 0");
-            deadline=android.os.SystemClock.elapsedRealtime()+360000;
-            while(android.os.SystemClock.elapsedRealtime()<deadline){
-                String raw=evaluate(web,"JSON.stringify(globalThis.__deviceModelSmoke||null)");
-                Object decoded=new JSONTokener(raw).nextValue();
-                if(decoded instanceof String&&!"null".equals(decoded)){
-                    JSONObject r=new JSONObject((String)decoded);
-                    require(r.optBoolean("ok"),"WebView inference: "+r);
-                    Bundle metrics=new Bundle();
-                    metrics.putString("stream","\nMODEL_WEBVIEW_MS="+mode+":"+(android.os.SystemClock.elapsedRealtime()-started)+"\n");
-                    sendStatus(0,metrics);return;
+            if("all-in-one".equals(mode)){
+                // Exercise each model in this same activity and WebView, including
+                // a return to search after using both of the larger models.
+                for(String gate:new String[]{"semanticModelAvailable","assistantModelAvailable","neuralModelAvailable"}){
+                    java.lang.reflect.Method method=MainActivity.class.getDeclaredMethod(gate);
+                    method.setAccessible(true);
+                    require(Boolean.TRUE.equals(method.invoke(activity)),gate+" disabled on the test device");
                 }
-                Thread.sleep(1000);
-            }
-            throw new AssertionError("WebView inference timeout");
+                for(String entry:new String[]{"modules","semantic","extractive","texteller-direct","semantic"}){
+                    exerciseModel(web,entry);
+                }
+            }else exerciseModel(web,mode);
         }finally{runOnMainSync(activity::finish);}
+    }
+    private void exerciseModel(android.webkit.WebView web,String mode)throws Exception{
+        String js;
+        // Exercise the same fixed module loaders the UI uses. Injected scripts
+        // have no reliable module base URL in Android WebView.
+        if("modules".equals(mode)){
+            js="(async()=>{const m=globalThis.notesModelModules;"+
+               "const [f,q,a,s]=await Promise.all([m.formula(),m.quality(),m.assistant(),m.semantic()]);"+
+               "return {ok:[f.recognizeNeuralFormula,q.structuralLatex,a.answerLocalQuestion,s.retrieveLocalSemantics].every(x=>typeof x==='function')};})()";
+        }else if("texteller-direct".equals(mode)){
+            js="(async()=>{const {recognizeNeuralFormula}=await globalThis.notesModelModules.formula();const {structuralLatex}=await globalThis.notesModelModules.quality();"+
+               "const c=document.createElement('canvas');c.width=c.height=448;const x=c.getContext('2d');x.fillStyle='white';x.fillRect(0,0,448,448);x.strokeStyle='black';x.lineWidth=5;"+
+               "for(const p of [[[220,150],[233,139],[233,182]],[[183,202],[267,202]],[[212,223],[221,214],[235,215],[242,224],[239,234],[212,258],[244,258]]]){x.beginPath();x.moveTo(...p[0]);for(const q of p.slice(1))x.lineTo(...q);x.stroke();}"+
+               "const rgba=x.getImageData(0,0,448,448).data,gray=new Uint8ClampedArray(448*448);for(let i=0;i<gray.length;i++)gray[i]=rgba[4*i];"+
+               "const r=await recognizeNeuralFormula(gray);return {ok:structuralLatex(r.content)==='\\\\frac{1}{2}',answer:r.content};})()";
+        }else if("extractive".equals(mode)){
+            js="(async()=>{const {answerLocalQuestion}=await globalThis.notesModelModules.assistant();const p=[{title:'Synthetic kinetics',page:2,text:'The measured apparent activation energy was 60 kJ/mol.'}];"+
+               "const r=await answerLocalQuestion('What is the measured activation energy?',p,()=>{},()=>false);return {ok:r.content.includes('60 kJ/mol')&&r.content.includes('Source: Synthetic kinetics')&&r.content.startsWith('# Extracted answer candidate'),answer:r.content};})()";
+        }else{
+            js="(async()=>{const {retrieveLocalSemantics}=await globalThis.notesModelModules.semantic();const p=[{title:'Kinetika',page:3,text:'Higher temperature usually increases chemical reaction rates.'},{title:'Logistics',page:8,text:'A warehouse stores finished products and manages shipments.'}];"+
+               "const r=await retrieveLocalSemantics('Hogyan befolyásolja a hőmérséklet a kémiai reakció sebességét?',p,()=>{},()=>false);return {ok:r.results[0]?.title==='Kinetika',answer:r.results[0]?.title};})()";
+        }
+        long started=android.os.SystemClock.elapsedRealtime();
+        evaluate(web,"globalThis.__deviceModelSmoke=null;"+js+".then(r=>globalThis.__deviceModelSmoke=r).catch(e=>globalThis.__deviceModelSmoke={ok:false,error:String(e),trace:String(e?.stack||'').slice(0,1600)});void 0");
+        long deadline=android.os.SystemClock.elapsedRealtime()+360000;
+        while(android.os.SystemClock.elapsedRealtime()<deadline){
+            String raw=evaluate(web,"JSON.stringify(globalThis.__deviceModelSmoke||null)");
+            Object decoded=new JSONTokener(raw).nextValue();
+            if(decoded instanceof String&&!"null".equals(decoded)){
+                JSONObject r=new JSONObject((String)decoded);
+                require(r.optBoolean("ok"),"WebView inference: "+r);
+                Bundle metrics=new Bundle();
+                metrics.putString("stream","\nMODEL_WEBVIEW_MS="+mode+":"+(android.os.SystemClock.elapsedRealtime()-started)+"\n");
+                sendStatus(0,metrics);return;
+            }
+            Thread.sleep(1000);
+        }
+        throw new AssertionError("WebView inference timeout for "+mode);
     }
     @Override public void onStart(){
         Bundle result=new Bundle();
         try{
-            if(!modelMode.isEmpty()){runModelSmoke(modelMode);result.putString("stream","\nMODEL_WEBVIEW_SMOKE=PASS:"+modelMode+"\n");}
+            if("all-in-one".equals(modelMode)){
+                runSmoke();
+                runNativeSmoke();
+                runModelSmoke(modelMode);
+                result.putString("stream","\nAPKG_DEVICE_SMOKE=PASS\nNATIVE_DEVICE_SMOKE=PASS\nMODEL_IMPORTS=PASS\nMODEL_WEBVIEW_SMOKE=PASS:all-in-one\n");
+            }else if(!modelMode.isEmpty()){runModelSmoke(modelMode);result.putString("stream","\nMODEL_WEBVIEW_SMOKE=PASS:"+modelMode+"\n");}
             else{runSmoke();runNativeSmoke();runModelSmoke("modules");result.putString("stream","\nMODEL_IMPORTS=PASS\nAPKG_DEVICE_SMOKE=PASS\nNATIVE_DEVICE_SMOKE=PASS\n");}
             finish(Activity.RESULT_OK,result);
         }

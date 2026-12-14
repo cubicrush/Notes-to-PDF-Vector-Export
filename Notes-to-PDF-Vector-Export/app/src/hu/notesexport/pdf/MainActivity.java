@@ -727,8 +727,8 @@ public final class MainActivity extends Activity {
     private void chooseAnalysis(){
         if(!ready||busy||note==null||!vectorUnlocked)return;
         new AlertDialog.Builder(this).setTitle(tr("Experimental drawing tools","Kísérleti rajzfeldolgozás"))
-            .setItems(new String[]{tr("Calibrated chart → CSV","Kalibrált diagram → CSV"),tr("Unlabeled carbon skeleton → MOL","Jelöletlen szénváz → MOL"),tr("Stored formulas → LaTeX","Tárolt képletek → LaTeX"),tr("Source page → SVG","Forrásoldal → SVG"),tr("Calibrated handwritten table → Excel","Kalibrált kézírásos táblázat → Excel"),tr("Handwritten formula → LaTeX (experimental)","Kézzel írt képlet → LaTeX (kísérleti)"),tr("Simple skeletal reaction → RXN","Egyszerű szénvázas reakció → RXN"),tr("Control block diagram → Draw.io","Szabályozási blokkdiagram → Draw.io"),tr("Suggest ink regions → JSON","Tollvonás-régiók elkülönítése → JSON"),tr("Local neural formula OCR (model APK only)","Helyi neurális képlet-OCR (modell-APK)"),tr("Molecule with selected atom labels","Molekula kijelölt atomjelekkel")},(d,w)->{
-                if(w==9&&!neuralModelAvailable()){status.setText(tr("Optional model debug build and sufficient memory required.","A külön modell-tesztverzió és elegendő szabad memória szükséges."));return;}
+            .setItems(new String[]{tr("Calibrated chart → CSV","Kalibrált diagram → CSV"),tr("Unlabeled carbon skeleton → MOL","Jelöletlen szénváz → MOL"),tr("Stored formulas → LaTeX","Tárolt képletek → LaTeX"),tr("Source page → SVG","Forrásoldal → SVG"),tr("Calibrated handwritten table → Excel","Kalibrált kézírásos táblázat → Excel"),tr("Handwritten formula → LaTeX (experimental)","Kézzel írt képlet → LaTeX (kísérleti)"),tr("Simple skeletal reaction → RXN","Egyszerű szénvázas reakció → RXN"),tr("Control block diagram → Draw.io","Szabályozási blokkdiagram → Draw.io"),tr("Suggest ink regions → JSON","Tollvonás-régiók elkülönítése → JSON"),tr("Offline formula recognition → LaTeX","Offline képletfelismerés → LaTeX"),tr("Molecule with selected atom labels","Molekula kijelölt atomjelekkel")},(d,w)->{
+                if(w==9&&!neuralModelAvailable()){status.setText(tr("The offline formula model requires at least 2500 MiB of available memory on a supported device.","Az offline képletfelismeréshez támogatott készülék és legalább 2500 MiB szabad memória szükséges."));return;}
                 analysisParameters(new String[]{"csv","mol","tex","svg","xlsx","texink","rxn","drawio","json","texneural","mollabel"}[w]);
             }).show();
     }
@@ -1498,17 +1498,31 @@ public final class MainActivity extends Activity {
     private void searchIndex() {
         android.widget.EditText field=new android.widget.EditText(this);field.setSingleLine(true);
         android.widget.CheckBox question=new android.widget.CheckBox(this);question.setText(tr("Question mode: source excerpts (not an AI answer)","Kérdésmód: forrásrészletek (nem AI-válasz)"));
-        android.widget.CheckBox semantic=new android.widget.CheckBox(this);semantic.setText(tr("Semantic search (optional model APK)","Szemantikus keresés (külön modell-APK)"));semantic.setEnabled(semanticModelAvailable());
+        android.widget.CheckBox semantic=new android.widget.CheckBox(this);semantic.setText(tr("Offline semantic search","Offline szemantikus keresés"));semantic.setEnabled(semanticModelAvailable());
         LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);form.setPadding(dp(16),dp(8),dp(16),dp(8));add(form,field,0);add(form,question,4);add(form,semantic,4);
-        android.widget.CheckBox assistant=new android.widget.CheckBox(this);assistant.setText(tr("Local AI answer candidate (assistant APK)","Helyi AI-válaszjelölt (asszisztens-APK)"));assistant.setEnabled(assistantModelAvailable());add(form,assistant,4);
+        android.widget.CheckBox assistant=new android.widget.CheckBox(this);assistant.setText(tr("Offline assistant · answer from notes","Offline asszisztens · válasz a jegyzetekből"));assistant.setEnabled(assistantModelAvailable());add(form,assistant,4);
+        // A single query uses exactly one retrieval mode. Unchecking the
+        // selected mode restores the ordinary keyword search.
+        android.widget.CheckBox[] modes={question,semantic,assistant};
+        for(android.widget.CheckBox choice:modes)choice.setOnCheckedChangeListener((button,checked)->{
+            if(checked)for(android.widget.CheckBox other:modes)if(other!=button)other.setChecked(false);
+        });
+        if(BuildConfig.DEMO_ADS&&(!semantic.isEnabled()||!assistant.isEnabled())){
+            add(form,text(tr("Offline search needs 1800 MiB of free memory and the assistant needs 2500 MiB. Close other apps and reopen search to check again.",
+                             "Az offline kereséshez 1800 MiB, az asszisztenshez 2500 MiB szabad memória kell. Zárj be más alkalmazásokat, majd nyisd meg újra a keresőt."),13,MUTED,false),4);
+        }
         new AlertDialog.Builder(this).setTitle(tr("Search recognized notes","Keresés a felismert jegyzetekben")).setView(form)
             .setNegativeButton(android.R.string.cancel,null).setNeutralButton(tr("Clear index","Index törlése"),(d,w)->
                 new AlertDialog.Builder(this).setMessage(tr("Delete all locally indexed text?","Törlöd az összes helyi indexelt szöveget?"))
                     .setNegativeButton(android.R.string.cancel,null).setPositiveButton("OK",(x,y)->{NoteIndex.clear(this);if(ready&&engine!=null)engine.evaluateJavascript("globalThis.clearSemanticCache?.()",null);}).show())
             .setPositiveButton(tr("Search","Keresés"),(d,w)->{
-                String query=field.getText().toString();boolean mode=question.isChecked();busy=true;updateButtons();
-                if(assistant.isChecked()&&assistantModelAvailable()){cancelled=false;ConversionService.cancelRequested=false;cancellable=false;engine.evaluateJavascript("globalThis.localAssistant("+org.json.JSONObject.quote(query)+")",null);return;}
-                if(semantic.isChecked()&&semanticModelAvailable()){cancelled=false;ConversionService.cancelRequested=false;cancellable=false;engine.evaluateJavascript("globalThis.semanticSearch("+org.json.JSONObject.quote(query)+")",null);return;}
+                String query=field.getText().toString();boolean mode=question.isChecked();
+                if((assistant.isChecked()&&!assistantModelAvailable())||(semantic.isChecked()&&!semanticModelAvailable())){
+                    status.setText(tr("The selected model is unavailable. Free some memory and retry.","A kiválasztott modell nem érhető el. Szabadíts fel memóriát, és próbáld újra."));return;
+                }
+                busy=true;updateButtons();
+                if(assistant.isChecked()){cancelled=false;ConversionService.cancelRequested=false;cancellable=false;engine.evaluateJavascript("globalThis.localAssistant("+org.json.JSONObject.quote(query)+")",null);return;}
+                if(semantic.isChecked()){cancelled=false;ConversionService.cancelRequested=false;cancellable=false;engine.evaluateJavascript("globalThis.semanticSearch("+org.json.JSONObject.quote(query)+")",null);return;}
                 io.execute(()->{
                     String result;
                     try{result=NoteIndex.search(this,query,mode);}catch(Exception ex){result=null;}
