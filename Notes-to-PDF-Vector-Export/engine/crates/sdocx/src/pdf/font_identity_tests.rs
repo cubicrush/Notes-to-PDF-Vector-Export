@@ -43,15 +43,10 @@ fn scene() -> crate::render::RenderedScene {
     };
     let layout = crate::layout_document(&document);
     let fonts = FontBook::default();
-    let scene = DocumentTextCache::default()
-        .render_layout_page_scenes(
-            &document,
-            &[&layout.pages[0]],
-            &Default::default(),
-            &fonts,
-            &mut |_| {},
-        )
-        .remove(0);
+    let mut cache = DocumentTextCache::default();
+    let options = RenderOptions::default();
+    let mut render = cache.pdf_scene_renderer(&document, &options, &fonts, false);
+    let scene = render(&layout.pages[0], &mut |_| {});
     assert!(scene.text_error.is_none());
     assert_eq!(scene.text.len(), 1);
     scene

@@ -423,8 +423,8 @@ jobs:
         run: cargo test --locked -p sdocx-wasm --lib compact_export_preserves_composition
       - name: Test page streaming, vector drawings, image and font preservation
         run: cargo test --locked -p sdocx --features pdf,serde --test pdf_export
-      - name: Test fallback pressure geometry
-        run: cargo test --locked -p sdocx --lib --features pdf,serde interpolates_pressure_at_segment_endpoints
+      - name: Test pressure interpolation, retained fonts and text cache
+        run: cargo test --locked -p sdocx --lib --features pdf,serde -- interpolates_pressure_at_segment_endpoints font_identity_tests body_preparation_reuses_identity_across_svg_replay_and_native_pdf_paint
       - name: Compile Rust WASM engine and browser bindings
         run: wasm-pack build crates/sdocx-wasm --target web --out-dir ../../ci-wasm --out-name sdocx --no-typescript --no-pack --locked
       - uses: actions/upload-artifact@v4

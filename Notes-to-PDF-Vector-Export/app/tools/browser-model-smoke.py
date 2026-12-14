@@ -1,5 +1,7 @@
 """Exercise the actual local WebView modules in Chromium before Android packaging."""
+import base64
 import json
+from PIL import Image
 import shutil
 import sys
 import threading
@@ -14,7 +16,7 @@ ml = root / "src/debug/assets/ml"
 mode = sys.argv[1]
 assert mode in ("semantic", "extractive", "texteller-direct")
 mime = {".js":"text/javascript",".mjs":"text/javascript",".json":"application/json",
-        ".wasm":"application/wasm",".onnx":"application/octet-stream",".png":"image/png"}
+        ".wasm":"application/wasm",".onnx":"application/octet-stream"}
 
 
 class Files(BaseHTTPRequestHandler):
@@ -30,14 +32,11 @@ class Files(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write((assets / "engine.html").read_bytes().split(b"<script")[0])
             return
-        if path == "/ink.png":
-            target = root / "math-fixtures/ink-fraction.png"
-        else:
-            base = ml if path.startswith("/ml/") else assets
-            target = (base / (path[4:] if base == ml else path[1:])).resolve()
-            if not target.is_relative_to(base):
-                self.send_error(404)
-                return
+        base = ml if path.startswith("/ml/") else assets
+        target = (base / (path[4:] if base == ml else path[1:])).resolve()
+        if not target.is_relative_to(base):
+            self.send_error(404)
+            return
         if not target.is_file() or target.suffix not in mime:
             self.send_error(404)
             return
@@ -50,7 +49,7 @@ class Files(BaseHTTPRequestHandler):
 
 
 smoke = r"""
-async mode => {
+async ({mode, pixels}) => {
     const start=performance.now();
     const kinetics={title:'Kinetika',page:3,text:'Higher temperature usually increases chemical reaction rates.'};
     const storage={title:'Logistics',page:8,text:'A warehouse stores finished products and manages shipments.'};
@@ -70,12 +69,9 @@ async mode => {
     }else{
         const {recognizeNeuralFormula}=await import('/math-neural.js');
         const {structuralLatex}=await import('/math-quality.js');
-        const img=new Image();img.src='/ink.png';await img.decode();
-        const canvas=document.createElement('canvas');canvas.width=canvas.height=448;
-        const ctx=canvas.getContext('2d');ctx.drawImage(img,0,0);
-        const rgba=ctx.getImageData(0,0,448,448).data;
-        const gray=new Uint8ClampedArray(448*448);
-        for(let i=0;i<gray.length;i++)gray[i]=rgba[4*i];
+        // Ink is already in memory in the Android engine. The page has no
+        // permission to load image URLs and the harness does not need it.
+        const gray=Uint8ClampedArray.from(atob(pixels), c=>c.charCodeAt(0));
         const r=await recognizeNeuralFormula(gray);
         answer=structuralLatex(r.content);
         if(answer!=='\\frac{1}{2}')throw Error('Unexpected formula '+answer);
@@ -100,7 +96,36 @@ with ThreadingHTTPServer(("127.0.0.1",0),Files) as server, sync_playwright() as 
         page.route("**/*",check)
         page.on("console",lambda msg:print(msg.text[:600]) if msg.type=="error" else None)
         page.goto(origin)
-        result = page.evaluate(smoke, mode)
+        pixels = ""
+        if mode == "texteller-direct":
+            with Image.open(root / "math-fixtures/ink-fraction.png") as image:
+                assert image.size == (448,448)
+                pixels = base64.b64encode(image.convert("L").tobytes()).decode("ascii")
+        result = page.evaluate(smoke, {"mode": mode, "pixels": pixels})
+        if mode == "texteller-direct":
+            # Keep this separate from the strict held-out pixel fixture. It
+            # exercises both the Android instrumentation and app crop paths.
+            print("BROWSER_INK_PATHS",page.evaluate(r"""
+async () => {
+    const {formulaPixels}=await import('/math-ink.js');
+    const {recognizeNeuralFormula}=await import('/math-neural.js');
+    const {structuralLatex}=await import('/math-quality.js');
+    const paths=[[[220,150],[233,139],[233,182]],[[183,202],[267,202]],[[212,223],[221,214],[235,215],[242,224],[239,234],[212,258],[244,258]]];
+    const strokes=paths.map(points=>({stroke:{points:points.map(([x,y])=>({x,y}))}}));
+    const canvas=document.createElement('canvas');canvas.width=canvas.height=448;
+    const ctx=canvas.getContext('2d');ctx.fillStyle='white';ctx.fillRect(0,0,448,448);
+    ctx.strokeStyle='black';ctx.lineWidth=5;
+    for(const path of paths){
+        ctx.beginPath();ctx.moveTo(...path[0]);
+        for(const pt of path.slice(1))ctx.lineTo(...pt);
+        ctx.stroke();
+    }
+    const test=async gray=>structuralLatex((await recognizeNeuralFormula(gray)).content);
+    const rgba=ctx.getImageData(0,0,448,448).data;
+    const drawn=Uint8ClampedArray.from({length:448*448},(_,i)=>rgba[4*i]);
+    return {androidCanvas:await test(drawn),appCrop:await test(formulaPixels({strokes,width:448,height:448},[0,0,100,100]))};
+}
+"""))
         browser.close()
         if external:
             raise RuntimeError("Unexpected external requests: "+str(external))
